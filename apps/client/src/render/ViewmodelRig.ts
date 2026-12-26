@@ -33,6 +33,17 @@ const HIP_POS: Record<WeaponId, [number, number, number]> = {
   knife: [0.175, -0.155, -0.33],
 };
 
+const WEAPON_MASS: Record<WeaponId, number> = {
+  awm: 1.85,
+  ak47: 1.42,
+  deagle: 1.34,
+  m4a1: 1.22,
+  mp5sd: 0.95,
+  usp: 0.80,
+  glock: 0.78,
+  knife: 0.52,
+};
+
 /**
  * Dedicated first-person weapon & gloved-hands viewmodel renderer.
  * Renders in a separate depth-cleared pass at a fixed 68° vertical FOV so weapons never clip into
@@ -47,7 +58,7 @@ export class ViewmodelRig {
   private readonly flashMesh: THREE.Group;
   private flashTimer = 0;
 
-  // 2nd-order mass-spring-damper recoil & procedural phases
+  // 2nd-order mass-spring-damper recoil & weapon rotational inertia
   private recoilBack = 0;
   private recoilBackVel = 0;
   private recoilUp = 0;
@@ -56,12 +67,14 @@ export class ViewmodelRig {
   private recoilPitchVel = 0;
   private recoilRoll = 0;
   private recoilRollVel = 0;
+  private swayX = 0;
+  private swayXVel = 0;
+  private swayY = 0;
+  private swayYVel = 0;
   private slideKick = 0;
   private slashAnim = 0;
   private bobPhase = 0;
   private bobAmp = 0;
-  private swayX = 0;
-  private swayY = 0;
   private landOffset = 0;
   private inspectTimer = 0;
 
@@ -124,6 +137,8 @@ export class ViewmodelRig {
     this.recoilUp = this.recoilUpVel = 0;
     this.recoilPitch = this.recoilPitchVel = 0;
     this.recoilRoll = this.recoilRollVel = 0;
+    this.swayX = this.swayXVel = 0;
+    this.swayY = this.swayYVel = 0;
   }
 
   /** Triggers heavy mass-spring recoil slam, bolt/slide kick, brass ejection, and muzzle flash. */
@@ -134,27 +149,27 @@ export class ViewmodelRig {
       return;
     }
     const heavy =
-      weaponId === 'awm' ? 2.35 : weaponId === 'deagle' ? 1.75 : weaponId === 'ak47' ? 1.28 : weaponId === 'm4a1' ? 1.05 : 0.85;
+      weaponId === 'awm' ? 2.55 : weaponId === 'deagle' ? 1.95 : weaponId === 'ak47' ? 1.42 : weaponId === 'm4a1' ? 1.18 : 0.92;
 
-    // Immediate snap + high-velocity kinetic impulse into shoulder mass-spring
-    this.recoilBack = Math.min(0.085, this.recoilBack + 0.016 * heavy);
-    this.recoilBackVel = Math.min(1.6, this.recoilBackVel + 0.72 * heavy);
-    this.recoilUp = Math.min(0.036, this.recoilUp + 0.006 * heavy);
-    this.recoilUpVel = Math.min(0.85, this.recoilUpVel + 0.28 * heavy);
-    this.recoilPitch = Math.min(0.30, this.recoilPitch + 0.045 * heavy);
-    this.recoilPitchVel = Math.min(4.2, this.recoilPitchVel + 1.85 * heavy);
-    const twistDir = Math.random() < 0.72 ? 1 : -0.6;
-    this.recoilRollVel += twistDir * (0.9 + Math.random() * 0.5) * heavy;
+    // Immediate mechanical jolt + high-momentum kinetic slam into the operator's shoulder
+    this.recoilBack = Math.min(0.135, this.recoilBack + 0.026 * heavy);
+    this.recoilBackVel = Math.min(2.35, this.recoilBackVel + 1.08 * heavy);
+    this.recoilUp = Math.min(0.052, this.recoilUp + 0.010 * heavy);
+    this.recoilUpVel = Math.min(1.20, this.recoilUpVel + 0.44 * heavy);
+    this.recoilPitch = Math.min(0.46, this.recoilPitch + 0.078 * heavy);
+    this.recoilPitchVel = Math.min(6.2, this.recoilPitchVel + 2.85 * heavy);
+    const twistDir = Math.random() < 0.74 ? 1 : -0.65;
+    this.recoilRollVel += twistDir * (1.45 + Math.random() * 0.75) * heavy;
 
     this.slideKick = 1.0;
     this.inspectTimer = 0;
     this.spawnBrassShell(weaponId);
 
     const suppressed = weaponId === 'mp5sd' || weaponId === 'usp';
-    this.flashMesh.scale.setScalar(suppressed ? 0.42 : weaponId === 'awm' ? 1.55 : 1.08);
+    this.flashMesh.scale.setScalar(suppressed ? 0.45 : weaponId === 'awm' ? 1.75 : weaponId === 'deagle' ? 1.45 : 1.24);
     this.flashMesh.rotation.z = Math.random() * Math.PI * 2;
     this.flashMesh.visible = true;
-    this.flashTimer = suppressed ? 0.026 : 0.045;
+    this.flashTimer = suppressed ? 0.028 : 0.052;
   }
 
   private spawnBrassShell(weaponId: WeaponId): void {
@@ -173,8 +188,8 @@ export class ViewmodelRig {
 
     this.shells.push({
       mesh,
-      vel: new THREE.Vector3(0.85 + Math.random() * 0.45, 0.75 + Math.random() * 0.35, 0.25 + Math.random() * 0.3),
-      rotVel: new THREE.Vector3(18 + Math.random() * 16, 12 + Math.random() * 14, -22 - Math.random() * 14),
+      vel: new THREE.Vector3(0.95 + Math.random() * 0.48, 0.82 + Math.random() * 0.36, 0.25 + Math.random() * 0.3),
+      rotVel: new THREE.Vector3(20 + Math.random() * 16, 14 + Math.random() * 14, -24 - Math.random() * 14),
       age: 0,
     });
   }
@@ -184,8 +199,9 @@ export class ViewmodelRig {
   }
 
   onMouseLook(dx: number, dy: number): void {
-    this.swayX = Math.max(-0.024, Math.min(0.024, this.swayX - dx * 0.00014));
-    this.swayY = Math.max(-0.020, Math.min(0.020, this.swayY + dy * 0.00014));
+    const mass = WEAPON_MASS[this.currentId];
+    this.swayXVel = Math.max(-0.85, Math.min(0.85, this.swayXVel - dx * 0.0022 * mass));
+    this.swayYVel = Math.max(-0.75, Math.min(0.75, this.swayYVel + dy * 0.0020 * mass));
   }
 
   /** World-space position of the active first-person muzzle (for local bullet tracers). */
@@ -216,29 +232,38 @@ export class ViewmodelRig {
 
     this.holder.visible = opts.alive && !opts.scoped;
 
-    // Integrate 2nd-order shoulder recoil mass-springs (sub-stepped at <= 1/240 s for frame-rate independence)
+    // Integrate 2nd-order shoulder recoil + weapon mass-inertia springs (sub-stepped at <= 1/240 s)
+    const mass = WEAPON_MASS[this.currentId];
+    const recoilStiffScale = 1 / Math.sqrt(mass);
+    const swayStiff = 210 / mass;
+    const swayDamp = 22 / Math.sqrt(mass);
+
     const sdt = Math.min(dt, 0.1);
     const springSteps = Math.max(1, Math.ceil(sdt * 240));
     const sh = sdt / springSteps;
     for (let i = 0; i < springSteps; i++) {
-      this.recoilBackVel += (-360 * this.recoilBack - 30 * this.recoilBackVel) * sh;
-      this.recoilBack = Math.max(-0.008, Math.min(0.095, this.recoilBack + this.recoilBackVel * sh));
+      this.recoilBackVel += (-310 * recoilStiffScale * this.recoilBack - 25 * this.recoilBackVel) * sh;
+      this.recoilBack = Math.max(-0.012, Math.min(0.145, this.recoilBack + this.recoilBackVel * sh));
 
-      this.recoilUpVel += (-320 * this.recoilUp - 28 * this.recoilUpVel) * sh;
-      this.recoilUp = Math.max(-0.006, Math.min(0.042, this.recoilUp + this.recoilUpVel * sh));
+      this.recoilUpVel += (-280 * recoilStiffScale * this.recoilUp - 24 * this.recoilUpVel) * sh;
+      this.recoilUp = Math.max(-0.010, Math.min(0.062, this.recoilUp + this.recoilUpVel * sh));
 
-      this.recoilPitchVel += (-290 * this.recoilPitch - 26 * this.recoilPitchVel) * sh;
-      this.recoilPitch = Math.max(-0.04, Math.min(0.36, this.recoilPitch + this.recoilPitchVel * sh));
+      this.recoilPitchVel += (-250 * recoilStiffScale * this.recoilPitch - 22 * this.recoilPitchVel) * sh;
+      this.recoilPitch = Math.max(-0.05, Math.min(0.50, this.recoilPitch + this.recoilPitchVel * sh));
 
-      this.recoilRollVel += (-310 * this.recoilRoll - 26 * this.recoilRollVel) * sh;
-      this.recoilRoll = Math.max(-0.18, Math.min(0.18, this.recoilRoll + this.recoilRollVel * sh));
+      this.recoilRollVel += (-280 * recoilStiffScale * this.recoilRoll - 23 * this.recoilRollVel) * sh;
+      this.recoilRoll = Math.max(-0.26, Math.min(0.26, this.recoilRoll + this.recoilRollVel * sh));
+
+      this.swayXVel += (-swayStiff * this.swayX - swayDamp * this.swayXVel) * sh;
+      this.swayX = Math.max(-0.042, Math.min(0.042, this.swayX + this.swayXVel * sh));
+
+      this.swayYVel += (-swayStiff * this.swayY - swayDamp * this.swayYVel) * sh;
+      this.swayY = Math.max(-0.036, Math.min(0.036, this.swayY + this.swayYVel * sh));
     }
 
-    this.slideKick *= Math.exp(-30 * sdt);
+    this.slideKick *= Math.exp(-34 * sdt);
     this.slashAnim = Math.max(0, this.slashAnim - sdt * 3.8);
-    this.swayX *= Math.exp(-12 * sdt);
-    this.swayY *= Math.exp(-12 * sdt);
-    this.landOffset += (opts.landDip * 0.42 - this.landOffset) * (1 - Math.exp(-22 * sdt));
+    this.landOffset += (opts.landDip * (0.42 + 0.16 * mass) - this.landOffset) * (1 - Math.exp(-20 * sdt));
 
     // Update ejected spinning brass shells
     for (let i = this.shells.length - 1; i >= 0; i--) {
@@ -304,7 +329,7 @@ export class ViewmodelRig {
     }
 
     if (vm.rig.slideNode) {
-      vm.rig.slideNode.position.z = vm.rig.slideRestZ + this.slideKick * 0.040;
+      vm.rig.slideNode.position.z = vm.rig.slideRestZ + this.slideKick * 0.058;
     }
 
     const slash = Math.sin(this.slashAnim * Math.PI);

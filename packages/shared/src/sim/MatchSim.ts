@@ -631,10 +631,13 @@ export class MatchSim {
     this.roundDamage[attacker.team] += dealt;
     if (this.firstDamage === null) this.firstDamage = attacker.team;
 
-    // CS bullet tagging: getting hit slows horizontal movement briefly
-    victim.move.vx *= 0.55;
-    victim.move.vz *= 0.55;
-    victim.move.stamina = Math.min(MOVE.staminaMax, victim.move.stamina + 30);
+    // CS2-style moderate bullet tagging: brief ~14-20% dip capped at 22 stamina so players can still tuck to cover
+    const tagKeep = weaponId === 'awm' || weaponId === 'deagle' ? 0.80 : weaponId === 'mp5sd' ? 0.89 : 0.85;
+    victim.move.vx *= tagKeep;
+    victim.move.vz *= tagKeep;
+    if (victim.move.stamina < 22) {
+      victim.move.stamina = Math.min(22, victim.move.stamina + 9);
+    }
 
     if (victim.hp <= 0) {
       victim.hp = 0;

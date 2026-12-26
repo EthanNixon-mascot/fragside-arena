@@ -144,7 +144,7 @@ describe('MatchSim & BotBrain', () => {
     expect(sim.phase).toBe('round_end');
   });
 
-  it('shooting while running reduces movement speed with caliber weight and recovers when ceasing fire', () => {
+  it('shooting while running trims speed moderately by caliber without bogging down and recovers cleanly', () => {
     const { map, world } = testWorld();
     const sim = new MatchSim({ mode: 'training', map, world });
     const p = sim.addPlayer({ name: 'Runner', team: 0, primary: 'ak47', trainingSpawn: { x: 0, y: 0, z: 30, yaw: 0 } });
@@ -159,22 +159,64 @@ describe('MatchSim & BotBrain', () => {
     const sprintSpeed = Math.hypot(p.move.vx, p.move.vz) * 39.37;
     expect(sprintSpeed).toBeGreaterThan(208);
 
-    // Hold trigger while running for 0.65 s (~7 AK-47 shots) -> speed drops noticeably
+    // Hold trigger while running for 0.65 s (~7 AK-47 shots) -> moderate tactile drag, never quicksand
     for (let i = 0; i < 84; i++) {
       cmds.set(p.id, { tick: ++tick, buttons: Buttons.Forward | Buttons.Attack, yaw: 0, pitch: 0, weaponSlot: 0 });
       sim.step(cmds);
     }
     const firingSpeed = Math.hypot(p.move.vx, p.move.vz) * 39.37;
-    expect(firingSpeed).toBeLessThan(sprintSpeed * 0.85);
-    expect(p.move.stamina).toBeGreaterThan(15);
+    expect(firingSpeed).toBeLessThan(sprintSpeed * 0.93);
+    expect(firingSpeed).toBeGreaterThan(sprintSpeed * 0.72);
+    expect(p.move.stamina).toBeLessThanOrEqual(26);
 
-    // Release trigger while continuing to run for 0.8 s -> recovers to full 215 u/s sprint
-    for (let i = 0; i < 104; i++) {
+    // Release trigger while continuing to run for 0.6 s -> recovers to full 215 u/s sprint
+    for (let i = 0; i < 80; i++) {
       cmds.set(p.id, { tick: ++tick, buttons: Buttons.Forward, yaw: 0, pitch: 0, weaponSlot: 0 });
       sim.step(cmds);
     }
     const recoveredSpeed = Math.hypot(p.move.vx, p.move.vz) * 39.37;
     expect(p.move.stamina).toBe(0);
     expect(recoveredSpeed).toBeGreaterThan(208);
+  });
+
+  it('getting shot (bullet tagging) dips victim speed briefly without freezing them in quicksand', () => {
+    const { map, world } = testWorld();
+    const sim = new MatchSim({ mode: 'training', map, world });
+    const shooter = sim.addPlayer({ name: 'Shooter', team: 0, primary: 'm4a1', trainingSpawn: { x: 0, y: 0, z: 8, yaw: 0 } });
+    const runner = sim.addPlayer({ name: 'Victim', team: 1, primary: 'ak47', trainingSpawn: { x: 0, y: 0, z: 0, yaw: Math.PI * 0.5 } });
+    const cmds = new Map<number, UserCmd>();
+
+    // Get runner up to full sprint speed while shooter finishes draw time
+    let tick = 0;
+    for (let i = 0; i < 150; i++) {
+      cmds.set(shooter.id, { tick: tick + 1, buttons: 0, yaw: 0, pitch: 0, weaponSlot: 0 });
+      cmds.set(runner.id, { tick: tick + 1, buttons: Buttons.Forward, yaw: 0, pitch: 0, weaponSlot: 0 });
+      tick++;
+      sim.step(cmds);
+    }
+    // Reposition runner directly in front of shooter while preserving sprint velocity
+    runner.move.x = 0;
+    runner.move.z = 0;
+    const preHitSpeed = Math.hypot(runner.move.vx, runner.move.vz) * 39.37;
+    expect(preHitSpeed).toBeGreaterThan(205);
+
+    // Shooter fires a 2-round burst into the sprinting victim's chest
+    let hits = 0;
+    for (let i = 0; i < 18; i++) {
+      const aimYaw = Math.atan2(-(runner.move.x - shooter.move.x), -(runner.move.z - shooter.move.z));
+      cmds.set(shooter.id, { tick: tick + 1, buttons: Buttons.Attack, yaw: aimYaw, pitch: -0.02, weaponSlot: 0 });
+      cmds.set(runner.id, { tick: tick + 1, buttons: Buttons.Forward, yaw: 0, pitch: 0, weaponSlot: 0 });
+      tick++;
+      for (const ev of sim.step(cmds)) {
+        if (ev.type === 'shot' && ev.hit?.targetId === runner.id) hits++;
+      }
+    }
+    expect(hits).toBeGreaterThanOrEqual(1);
+    expect(runner.alive).toBe(true);
+    const taggedSpeed = Math.hypot(runner.move.vx, runner.move.vz) * 39.37;
+    // Tagged enough to feel the hit (< 95%), never frozen in quicksand (> 65% speed, stamina <= 22)
+    expect(taggedSpeed).toBeLessThan(preHitSpeed * 0.95);
+    expect(taggedSpeed).toBeGreaterThan(preHitSpeed * 0.65);
+    expect(runner.move.stamina).toBeLessThanOrEqual(22);
   });
 });

@@ -152,6 +152,10 @@ export class GameSession {
   private punchYawDeg = 0;
   private shotPitchImpulseDeg = 0;
   private shotPitchVel = 0;
+  private shotYawImpulseDeg = 0;
+  private shotYawVel = 0;
+  private shotEyeDip = 0;
+  private shotEyeDipVel = 0;
   private shotRollImpulse = 0;
   private shotFovKick = 0;
   private strafeRoll = 0;
@@ -315,11 +319,18 @@ export class GameSession {
     for (let i = 0; i < springSteps; i++) {
       this.landDipVel += (-210 * this.landDip - 26 * this.landDipVel) * sh;
       this.landDip += this.landDipVel * sh;
-      this.shotPitchVel += (-420 * this.shotPitchImpulseDeg - 34 * this.shotPitchVel) * sh;
+      this.shotPitchVel += (-340 * this.shotPitchImpulseDeg - 28 * this.shotPitchVel) * sh;
       this.shotPitchImpulseDeg = Math.max(
-        -0.6,
-        Math.min(2.6, this.shotPitchImpulseDeg + this.shotPitchVel * sh),
+        -1.2,
+        Math.min(5.4, this.shotPitchImpulseDeg + this.shotPitchVel * sh),
       );
+      this.shotYawVel += (-360 * this.shotYawImpulseDeg - 30 * this.shotYawVel) * sh;
+      this.shotYawImpulseDeg = Math.max(
+        -2.2,
+        Math.min(2.2, this.shotYawImpulseDeg + this.shotYawVel * sh),
+      );
+      this.shotEyeDipVel += (-320 * this.shotEyeDip - 26 * this.shotEyeDipVel) * sh;
+      this.shotEyeDip = Math.max(-0.028, Math.min(0.010, this.shotEyeDip + this.shotEyeDipVel * sh));
     }
     if (Math.abs(this.landDip) < 1e-4 && Math.abs(this.landDipVel) < 1e-3) {
       this.landDip = 0;
@@ -329,13 +340,17 @@ export class GameSession {
       this.shotPitchImpulseDeg = 0;
       this.shotPitchVel = 0;
     }
+    if (Math.abs(this.shotYawImpulseDeg) < 1e-4 && Math.abs(this.shotYawVel) < 1e-3) {
+      this.shotYawImpulseDeg = 0;
+      this.shotYawVel = 0;
+    }
     this.jumpKick *= Math.exp(-15 * clampedDt);
-    this.shotRollImpulse *= Math.exp(-24 * clampedDt);
-    this.shotFovKick *= Math.exp(-20 * clampedDt);
+    this.shotRollImpulse *= Math.exp(-22 * clampedDt);
+    this.shotFovKick *= Math.exp(-18 * clampedDt);
 
     const sprayIdx = this.getSprayIndex();
     const rec = samplePattern(wDef, sprayIdx);
-    const punchAlpha = 1 - Math.exp(-30 * clampedDt);
+    const punchAlpha = 1 - Math.exp(-32 * clampedDt);
     this.punchPitchDeg += (rec.pitch * wDef.recoil.viewKick - this.punchPitchDeg) * punchAlpha;
     this.punchYawDeg += (rec.yaw * wDef.recoil.viewKick - this.punchYawDeg) * punchAlpha;
 
@@ -343,7 +358,7 @@ export class GameSession {
     const rx = Math.cos(this.yaw);
     const rz = -Math.sin(this.yaw);
     const latSpeed = this.state.vx * rx + this.state.vz * rz;
-    const targetRoll = -Math.max(-1, Math.min(1, latSpeed / 6)) * 0.011;
+    const targetRoll = -Math.max(-1, Math.min(1, latSpeed / 6)) * 0.012;
     this.strafeRoll += (targetRoll - this.strafeRoll) * (1 - Math.exp(-14 * clampedDt));
 
     // Smooth camera FOV + concussive micro-FOV compression kick on shot
@@ -359,14 +374,14 @@ export class GameSession {
     const alpha = this.acc / TICK_DT;
     this.camera.position.lerpVectors(this.prev, this.cur, alpha);
     const interpEye = this.prevEye + (this.curEye - this.prevEye) * alpha;
-    this.camera.position.y += interpEye + this.landDip;
+    this.camera.position.y += interpEye + this.landDip + this.shotEyeDip;
 
     const totalPitchPunchRad = (this.punchPitchDeg + this.shotPitchImpulseDeg) * DEG2RAD;
     const finalPitch = Math.max(
       -MAX_PITCH,
       Math.min(MAX_PITCH, this.pitch + totalPitchPunchRad + this.jumpKick + this.landDip * 0.16),
     );
-    const finalYaw = this.yaw + this.punchYawDeg * DEG2RAD;
+    const finalYaw = this.yaw + (this.punchYawDeg + this.shotYawImpulseDeg) * DEG2RAD;
     this.camera.rotation.set(finalPitch, finalYaw, this.strafeRoll + this.shotRollImpulse, 'YXZ');
 
     // 5. Update 3D operators, viewmodel, tracers/impacts, and HUD
@@ -515,10 +530,21 @@ export class GameSession {
           this.viewmodel.getWorldMuzzle(this.camera, _muzzle);
           this.sfx.playShot(ev.weaponId, 0);
           if (ev.weaponId !== 'knife') {
-            const cal = ev.weaponId === 'awm' ? 2.4 : ev.weaponId === 'deagle' ? 1.65 : ev.weaponId === 'ak47' ? 1.2 : 0.9;
-            this.shotPitchVel += 12.5 * cal;
-            this.shotRollImpulse = (Math.random() < 0.5 ? -1 : 1) * 0.0055 * cal;
-            this.shotFovKick = Math.min(2.2, this.shotFovKick + 0.68 * cal);
+            const cal =
+              ev.weaponId === 'awm'
+                ? 2.65
+                : ev.weaponId === 'deagle'
+                  ? 1.9
+                  : ev.weaponId === 'ak47'
+                    ? 1.35
+                    : ev.weaponId === 'm4a1'
+                      ? 1.12
+                      : 0.88;
+            this.shotPitchVel += 45 * cal;
+            this.shotYawVel += (Math.random() - 0.5) * 26 * cal;
+            this.shotEyeDipVel -= 0.36 * cal;
+            this.shotRollImpulse = (Math.random() < 0.5 ? -1 : 1) * 0.011 * cal;
+            this.shotFovKick = Math.min(3.4, this.shotFovKick + 1.05 * cal);
           }
         } else {
           const op = this.localOperators.get(ev.shooterId) ?? this.remotes.get(ev.shooterId)?.operator;
@@ -543,6 +569,12 @@ export class GameSession {
           if (isMe) {
             this.hud.notifyHit(ev.hit.damage, ev.hit.group, ev.hit.wallsPenetrated, ev.hit.killed);
             this.sfx.playHitMarker(ev.hit.group === 0, ev.hit.killed);
+          } else if (ev.hit.targetId === this.myId) {
+            // Tactile armored aimpunch flinch when shot — feels physical without freezing movement
+            const flinch = ev.hit.group === 0 ? 54 : 26;
+            this.shotPitchVel += flinch;
+            this.shotYawVel += (Math.random() - 0.5) * flinch * 0.7;
+            this.shotRollImpulse += (Math.random() < 0.5 ? -1 : 1) * 0.018;
           }
         }
       } else if (ev.type === 'kill') {
@@ -821,7 +853,7 @@ export class GameSession {
     // Exact screen projection of the next bullet's recoil offset relative to camera center
     const focalPx = (innerHeight * 0.5) / Math.tan((this.camera.fov * DEG2RAD) * 0.5);
     const remPitchDeg = rec.pitch - (this.punchPitchDeg + this.shotPitchImpulseDeg);
-    const remYawDeg = rec.yaw - this.punchYawDeg;
+    const remYawDeg = rec.yaw - (this.punchYawDeg + this.shotYawImpulseDeg);
     const recoilOffsetPx = {
       x: -Math.tan(remYawDeg * DEG2RAD) * focalPx,
       y: -Math.tan(remPitchDeg * DEG2RAD) * focalPx,

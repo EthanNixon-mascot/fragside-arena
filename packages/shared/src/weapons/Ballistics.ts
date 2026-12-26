@@ -233,12 +233,12 @@ export function createWeaponRuntime(def: WeaponDef, now = 0): WeaponRuntime {
 /** Advances recovery of spray index and bloom by dt. */
 export function recoverWeapon(def: WeaponDef, rt: WeaponRuntime, now: number, dt: number): void {
   const sinceShot = now - rt.lastShotTime;
-  if (sinceShot > 60 / def.rpm) {
-    const tau = def.recoil.resetTime / 3;
-    rt.sprayIndex *= Math.exp(-dt / tau);
+  if (sinceShot > (60 / def.rpm) * 1.08) {
+    const tau = def.recoil.resetTime * 0.42;
+    rt.sprayIndex = Math.max(0, rt.sprayIndex * Math.exp(-dt / tau) - (dt / Math.max(0.2, def.recoil.resetTime)) * 1.4);
     if (rt.sprayIndex < 0.05) rt.sprayIndex = 0;
   }
-  rt.bloom *= Math.exp(-dt / (def.spread.recoverTime / 3));
+  rt.bloom *= Math.exp(-dt / (def.spread.recoverTime * 0.42));
   if (rt.bloom < 0.001) rt.bloom = 0;
 }
 
@@ -252,7 +252,9 @@ export function currentInaccuracy(def: WeaponDef, rt: WeaponRuntime, mv: PlayerM
   const speedU = Math.hypot(mv.vx, mv.vz) * 39.37;
   const thr = maxU * MOVE.accurateSpeedFraction;
   const frac = Math.min(1, Math.max(0, (speedU - thr) / Math.max(1, maxU - thr)));
-  return base + sp.move * frac + rt.bloom;
+  // CS2-style steep ramp above the 34% counter-strafe threshold so run-and-gun rifles demand braking
+  const moveCurve = frac <= 0 ? 0 : Math.pow(frac, 0.72);
+  return base + sp.move * moveCurve + rt.bloom;
 }
 
 export type FireBlock = 'ok' | 'empty' | 'cooldown' | 'reloading' | 'drawing' | 'latched';
@@ -332,15 +334,18 @@ export function shotDirection(
   return out.set(-Math.sin(y) * cp, Math.sin(p), -Math.cos(y) * cp).normalize();
 }
 
-/** Applies deterministic movement speed loss & stamina bump when a firearm discharges. */
+/** Applies deterministic movement speed loss & capped stamina bump when a firearm discharges. */
 export function applyShotSlowdown(mv: PlayerMoveState, def: WeaponDef): void {
   if (def.shotSlowdown > 0) {
-    const keep = Math.max(0.45, 1 - def.shotSlowdown);
+    const keep = Math.max(0.65, 1 - def.shotSlowdown);
     mv.vx *= keep;
     mv.vz *= keep;
   }
   if (def.shotStamina > 0) {
-    mv.stamina = Math.min(MOVE.staminaMax, mv.stamina + def.shotStamina);
+    const cap = Math.min(26, def.shotStamina * 2.5);
+    if (mv.stamina < cap) {
+      mv.stamina = Math.min(cap, mv.stamina + def.shotStamina);
+    }
   }
 }
 
