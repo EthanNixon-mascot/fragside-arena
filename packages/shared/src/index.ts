@@ -9,5 +9,7 @@ export * from './weapons/WeaponDefs';
 export * from './weapons/Ballistics';
 export * from './hitboxes/Hitboxes';
 export * from './match/MatchRules';
+export * from './bot/BotBrain';
+export * from './sim/MatchSim';
 export * from './protocol/ByteBuffer';
 export * from './protocol/Messages';

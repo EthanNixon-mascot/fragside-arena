@@ -1,0 +1,421 @@
+import * as THREE from 'three';
+import { WEAPONS, type WeaponId } from '@fragside/shared';
+import { buildWeaponModel, type WeaponModelRig } from './WeaponModels';
+
+const MAT_SLEEVE = new THREE.MeshStandardMaterial({ color: 0x24303d, roughness: 0.85, metalness: 0.05 });
+const MAT_CUFF = new THREE.MeshStandardMaterial({ color: 0x181e26, roughness: 0.78, metalness: 0.1 });
+const MAT_GLOVE = new THREE.MeshStandardMaterial({ color: 0x1e2126, roughness: 0.68, metalness: 0.12 });
+const MAT_GLOVE_PAD = new THREE.MeshStandardMaterial({ color: 0x2e333b, roughness: 0.55, metalness: 0.18 });
+const MAT_FLASH = new THREE.MeshBasicMaterial({
+  color: 0xffcf6e,
+  transparent: true,
+  opacity: 0.92,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
+
+interface BuiltViewmodel {
+  rig: WeaponModelRig;
+  leftHandGroup: THREE.Group;
+  leftHandRest: THREE.Vector3;
+  magRest: THREE.Vector3;
+  hipPos: THREE.Vector3;
+}
+
+const HIP_POS: Record<WeaponId, [number, number, number]> = {
+  m4a1: [0.175, -0.165, -0.25],
+  ak47: [0.175, -0.162, -0.24],
+  awm: [0.18, -0.175, -0.22],
+  mp5sd: [0.17, -0.16, -0.26],
+  deagle: [0.15, -0.145, -0.35],
+  usp: [0.15, -0.142, -0.34],
+  glock: [0.15, -0.142, -0.35],
+  knife: [0.175, -0.155, -0.33],
+};
+
+/**
+ * Dedicated first-person weapon & gloved-hands viewmodel renderer.
+ * Renders in a separate depth-cleared pass at a fixed 68° vertical FOV so weapons never clip into
+ * walls and maintain crisp CS/Valorant framing regardless of the player's world FOV setting.
+ */
+export class ViewmodelRig {
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.02, 4.0);
+  private readonly holder = new THREE.Group();
+  private readonly models = new Map<WeaponId, BuiltViewmodel>();
+  private currentId: WeaponId = 'ak47';
+  private readonly flashMesh: THREE.Group;
+  private flashTimer = 0;
+
+  // Procedural animation springs & phases
+  private recoilBack = 0;
+  private recoilUp = 0;
+  private recoilPitch = 0;
+  private slideKick = 0;
+  private slashAnim = 0;
+  private bobPhase = 0;
+  private bobAmp = 0;
+  private swayX = 0;
+  private swayY = 0;
+  private landOffset = 0;
+  private inspectTimer = 0;
+
+  constructor() {
+    this.scene.add(new THREE.HemisphereLight(0xe4eeff, 0x484239, 1.45));
+    const key = new THREE.DirectionalLight(0xfff3df, 2.3);
+    key.position.set(1.2, 2.2, 1.4);
+    const rim = new THREE.DirectionalLight(0x9dc4ff, 0.9);
+    rim.position.set(-1.5, 0.8, -1.0);
+    this.scene.add(key, rim);
+
+    this.scene.add(this.camera);
+    this.camera.add(this.holder);
+
+    this.flashMesh = buildMuzzleFlash();
+    this.flashMesh.visible = false;
+
+    for (const id of Object.keys(WEAPONS) as WeaponId[]) {
+      const rig = buildWeaponModel(id);
+      const leftHandGroup = attachGlovedHands(rig);
+      const [hx, hy, hz] = HIP_POS[id];
+      rig.root.visible = id === this.currentId;
+      this.holder.add(rig.root);
+      this.models.set(id, {
+        rig,
+        leftHandGroup,
+        leftHandRest: leftHandGroup.position.clone(),
+        magRest: rig.magNode ? rig.magNode.position.clone() : new THREE.Vector3(),
+        hipPos: new THREE.Vector3(hx, hy, hz),
+      });
+    }
+    this.attachFlashTo(this.currentId);
+  }
+
+  resize(w: number, h: number): void {
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  setWeapon(id: WeaponId): void {
+    if (id === this.currentId) return;
+    const prev = this.models.get(this.currentId);
+    if (prev) prev.rig.root.visible = false;
+    this.currentId = id;
+    const next = this.models.get(id);
+    if (next) next.rig.root.visible = true;
+    this.attachFlashTo(id);
+    this.inspectTimer = 0;
+    this.recoilBack = 0;
+    this.recoilPitch = 0;
+  }
+
+  /** Triggers first-person shot kick, bolt/slide reciprocation, and muzzle flash. */
+  onFire(weaponId: WeaponId): void {
+    if (weaponId !== this.currentId) this.setWeapon(weaponId);
+    if (weaponId === 'knife') {
+      this.slashAnim = 1.0;
+      return;
+    }
+    const heavy = weaponId === 'awm' ? 2.1 : weaponId === 'deagle' ? 1.55 : weaponId === 'ak47' ? 1.15 : 0.88;
+    this.recoilBack = Math.min(0.065, this.recoilBack + 0.026 * heavy);
+    this.recoilUp = Math.min(0.032, this.recoilUp + 0.010 * heavy);
+    this.recoilPitch = Math.min(0.24, this.recoilPitch + 0.075 * heavy);
+    this.slideKick = 1.0;
+    this.inspectTimer = 0;
+
+    // Suppressed weapons have a tiny muted gas puff; unsuppressed get a crisp star flash
+    const suppressed = weaponId === 'mp5sd' || weaponId === 'usp';
+    this.flashMesh.scale.setScalar(suppressed ? 0.42 : weaponId === 'awm' ? 1.45 : 1.0);
+    this.flashMesh.rotation.z = Math.random() * Math.PI * 2;
+    this.flashMesh.visible = true;
+    this.flashTimer = suppressed ? 0.025 : 0.042;
+  }
+
+  onInspect(): void {
+    if (this.inspectTimer <= 0) this.inspectTimer = 2.2;
+  }
+
+  onMouseLook(dx: number, dy: number): void {
+    this.swayX = Math.max(-0.024, Math.min(0.024, this.swayX - dx * 0.00014));
+    this.swayY = Math.max(-0.020, Math.min(0.020, this.swayY + dy * 0.00014));
+  }
+
+  /** World-space position of the active first-person muzzle (for local bullet tracers). */
+  getWorldMuzzle(worldCamera: THREE.PerspectiveCamera, out: THREE.Vector3): THREE.Vector3 {
+    const vm = this.models.get(this.currentId);
+    if (!vm) return out.copy(worldCamera.position);
+    this.camera.updateMatrixWorld(true);
+    out.copy(vm.rig.muzzleLocal);
+    vm.rig.root.localToWorld(out);
+    // Transform from viewmodel-camera local space (since camera is at origin in vm.scene) to worldCamera space
+    out.applyQuaternion(worldCamera.quaternion).add(worldCamera.position);
+    return out;
+  }
+
+  update(
+    dt: number,
+    opts: {
+      speedUnits: number;
+      grounded: boolean;
+      landDip: number;
+      drawFrac: number; // 0 = just drawn .. 1 = ready
+      reloadFrac: number | null; // null = not reloading, else 0..1
+      scoped: boolean;
+      alive: boolean;
+    },
+  ): void {
+    const vm = this.models.get(this.currentId);
+    if (!vm) return;
+
+    this.holder.visible = opts.alive && !opts.scoped;
+
+    // Decay springs
+    const decay = Math.exp(-20 * dt);
+    this.recoilBack *= decay;
+    this.recoilUp *= decay;
+    this.recoilPitch *= Math.exp(-16 * dt);
+    this.slideKick *= Math.exp(-28 * dt);
+    this.slashAnim = Math.max(0, this.slashAnim - dt * 3.8);
+    this.swayX *= Math.exp(-12 * dt);
+    this.swayY *= Math.exp(-12 * dt);
+    this.landOffset += (opts.landDip * 0.38 - this.landOffset) * (1 - Math.exp(-22 * dt));
+
+    if (this.flashTimer > 0) {
+      this.flashTimer -= dt;
+      if (this.flashTimer <= 0) this.flashMesh.visible = false;
+    }
+
+    if (this.inspectTimer > 0) {
+      this.inspectTimer = Math.max(0, this.inspectTimer - dt);
+    }
+
+    // Stride bob
+    const moveFrac = opts.grounded ? Math.min(1, opts.speedUnits / 225) : 0;
+    this.bobAmp += (moveFrac - this.bobAmp) * (1 - Math.exp(-10 * dt));
+    this.bobPhase += dt * (4.5 + moveFrac * 5.8);
+    const bobX = Math.cos(this.bobPhase) * 0.0065 * this.bobAmp;
+    const bobY = Math.abs(Math.sin(this.bobPhase)) * -0.0075 * this.bobAmp;
+
+    // Equip / draw curve
+    const d = 1 - Math.min(1, Math.max(0, opts.drawFrac));
+    const drawDrop = d * d * 0.18;
+    const drawPitch = -d * 0.55;
+
+    // Reload animation: magazine drops down-left with the support hand and seats back cleanly
+    let reloadPitch = 0;
+    let reloadRoll = 0;
+    if (opts.reloadFrac !== null && vm.rig.magNode) {
+      const r = opts.reloadFrac;
+      const bell = Math.sin(Math.min(1, r) * Math.PI);
+      reloadPitch = bell * 0.22;
+      reloadRoll = bell * 0.28;
+      // Pull mag out 0..0.45, reseat 0.45..0.82, bolt rack 0.82..1.0
+      let magPull = 0;
+      if (r < 0.42) magPull = r / 0.42;
+      else if (r < 0.82) magPull = 1 - (r - 0.42) / 0.40;
+      vm.rig.magNode.position.set(
+        vm.magRest.x - magPull * 0.03,
+        vm.magRest.y - magPull * 0.15,
+        vm.magRest.z + magPull * 0.03,
+      );
+      vm.leftHandGroup.position.set(
+        vm.leftHandRest.x - magPull * 0.02,
+        vm.leftHandRest.y - magPull * 0.12,
+        vm.leftHandRest.z + magPull * 0.10,
+      );
+    } else {
+      if (vm.rig.magNode) vm.rig.magNode.position.copy(vm.magRest);
+      vm.leftHandGroup.position.copy(vm.leftHandRest);
+    }
+
+    // Reciprocating bolt / pistol slide
+    if (vm.rig.slideNode) {
+      vm.rig.slideNode.position.z = vm.rig.slideRestZ + this.slideKick * 0.036;
+    }
+
+    // Knife slash arc
+    const slash = Math.sin(this.slashAnim * Math.PI);
+    const slashX = -slash * 0.09;
+    const slashZ = -slash * 0.08;
+    const slashYaw = slash * 0.65;
+
+    // Weapon inspect tilt
+    const insp = this.inspectTimer > 0 ? Math.sin(Math.min(1, this.inspectTimer / 2.2) * Math.PI) : 0;
+
+    const base = vm.hipPos;
+    this.holder.position.set(
+      base.x + bobX + this.swayX + slashX - insp * 0.035,
+      base.y + bobY + this.swayY + this.recoilUp + this.landOffset - drawDrop + insp * 0.02,
+      base.z + this.recoilBack + slashZ,
+    );
+    this.holder.rotation.set(
+      this.recoilPitch + drawPitch + reloadPitch + this.landOffset * 0.9 + insp * 0.12,
+      slashYaw + insp * 0.48,
+      reloadRoll - this.swayX * 1.6 + insp * 0.36,
+      'YXZ',
+    );
+  }
+
+  render(renderer: THREE.WebGLRenderer): void {
+    if (!this.holder.visible) return;
+    const prevAutoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(this.scene, this.camera);
+    renderer.autoClear = prevAutoClear;
+  }
+
+  private attachFlashTo(id: WeaponId): void {
+    const vm = this.models.get(id);
+    if (!vm) return;
+    this.flashMesh.removeFromParent();
+    this.flashMesh.position.copy(vm.rig.muzzleLocal);
+    this.flashMesh.visible = false;
+    vm.rig.root.add(this.flashMesh);
+  }
+}
+
+function limbSegment(a: THREE.Vector3, b: THREE.Vector3, rA: number, rB: number, mat: THREE.Material): THREE.Mesh {
+  const dir = new THREE.Vector3().subVectors(b, a);
+  const len = Math.max(0.005, dir.length());
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rB, rA, len, 12), mat);
+  mesh.position.copy(a).addScaledVector(dir, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  return mesh;
+}
+
+function capsuleSeg(
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  radius: number,
+  mat: THREE.Material,
+): THREE.Mesh {
+  const a = new THREE.Vector3(ax, ay, az);
+  const b = new THREE.Vector3(bx, by, bz);
+  const dir = new THREE.Vector3().subVectors(b, a);
+  const len = Math.max(0.002, dir.length());
+  const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, len, 5, 10), mat);
+  mesh.position.copy(a).addScaledVector(dir, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  return mesh;
+}
+
+function roundedBox(w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  return m;
+}
+
+/**
+ * Constructs anatomical gloved hands & tactical sleeves wrapped strictly around the exterior faces
+ * of `rig.gripRight` and `rig.gripLeft` using smooth capsule phalanges so fingers never penetrate
+ * the receiver and thumbs always press flush against the grip/handguard surface.
+ */
+function attachGlovedHands(rig: WeaponModelRig): THREE.Group {
+  const hw = rig.gripRight.width * 0.5;
+  const hd = rig.gripRight.depth * 0.5;
+
+  // ---- RIGHT FIRING HAND ----
+  const right = new THREE.Group();
+  right.position.copy(rig.gripRight.pos);
+  right.rotation.x = rig.gripRight.tiltX;
+
+  // Right palm resting flush along the right exterior grip panel
+  right.add(capsuleSeg(hw + 0.007, -0.026, 0.004, hw + 0.007, 0.024, 0.004, 0.014, MAT_GLOVE));
+  right.add(roundedBox(0.004, 0.044, 0.028, MAT_GLOVE_PAD, hw + 0.018, 0.002, 0.005));
+
+  // 4 smooth capsule fingers wrapping across the front exterior strap of the grip
+  for (let i = 0; i < 4; i++) {
+    const fy = 0.021 - i * 0.0155;
+    if (i === 0 && rig.weaponId !== 'knife') {
+      // Index finger reaches smoothly onto the trigger face
+      right.add(capsuleSeg(hw + 0.005, 0.028, -0.002, 0.002, 0.035, -(hd + 0.024), 0.0058, MAT_GLOVE));
+    } else {
+      right.add(capsuleSeg(hw + 0.005, fy, -(hd + 0.0055), -(hw + 0.004), fy, -(hd + 0.0055), 0.0062, MAT_GLOVE));
+      right.add(capsuleSeg(-(hw + 0.005), fy, -(hd + 0.005), -(hw + 0.005), fy, -hd + 0.010, 0.0055, MAT_GLOVE));
+    }
+  }
+
+  // Right thumb wrapping behind the backstrap and pressing flush onto the upper grip panel
+  right.add(capsuleSeg(hw + 0.005, 0.026, hd + 0.006, -hw * 0.5, 0.028, hd + 0.005, 0.0065, MAT_GLOVE));
+  right.add(capsuleSeg(-hw * 0.5, 0.028, hd + 0.005, -(hw + 0.0055), 0.025, -0.006, 0.0058, MAT_GLOVE));
+
+  // Right wrist cuff & tactical sleeve back to right shoulder
+  const rWristLocal = new THREE.Vector3(0.010, -0.020, hd + 0.024);
+  const rElbowLocal = new THREE.Vector3(0.145, -0.125, 0.35);
+  right.add(limbSegment(new THREE.Vector3(0.008, -0.010, hd + 0.006), rWristLocal, 0.024, 0.027, MAT_CUFF));
+  right.add(limbSegment(rWristLocal, rElbowLocal, 0.030, 0.044, MAT_SLEEVE));
+  rig.root.add(right);
+
+  // ---- LEFT SUPPORT HAND ----
+  const left = new THREE.Group();
+  const gl = rig.gripLeft;
+
+  if (gl.kind === 'forend') {
+    left.position.copy(gl.pos); // (0, forendBottomY, forendZ)
+    const fw = gl.width * 0.5;
+    // Left palm cradles directly underneath the handguard bottom
+    left.add(capsuleSeg(-0.002, -0.008, -0.022, -0.002, -0.008, 0.022, 0.014, MAT_GLOVE));
+    // 4 smooth left fingers curl up the RIGHT exterior side of the handguard
+    for (let i = 0; i < 4; i++) {
+      const fz = -0.022 + i * 0.0145;
+      left.add(capsuleSeg(fw + 0.0058, -0.002, fz, fw + 0.0058, 0.023, fz, 0.0058, MAT_GLOVE));
+    }
+    // Left thumb rests forward-upward FLUSH along the LEFT exterior side of the handguard
+    left.add(capsuleSeg(-(fw + 0.0062), 0.002, 0.020, -(fw + 0.0065), 0.022, -0.020, 0.0062, MAT_GLOVE));
+
+    const lWrist = new THREE.Vector3(-0.020, -0.022, 0.036);
+    const lElbow = new THREE.Vector3(-0.21, -0.20, 0.36);
+    left.add(limbSegment(new THREE.Vector3(-0.010, -0.010, 0.016), lWrist, 0.025, 0.028, MAT_CUFF));
+    left.add(limbSegment(lWrist, lElbow, 0.031, 0.045, MAT_SLEEVE));
+  } else if (gl.kind === 'pistol_cup') {
+    // Two-handed tactical thumbs-forward pistol support grip
+    left.position.copy(rig.gripRight.pos);
+    left.rotation.x = rig.gripRight.tiltX;
+    // Left palm presses flush against the left exterior panel of the pistol grip
+    left.add(capsuleSeg(-(hw + 0.008), -0.024, 0.004, -(hw + 0.008), 0.020, 0.004, 0.0135, MAT_GLOVE));
+    // 4 smooth left fingers wrap cleanly over the front of the right fingers
+    for (let i = 0; i < 4; i++) {
+      const fy = 0.013 - i * 0.0145;
+      left.add(capsuleSeg(-(hw + 0.007), fy, -(hd + 0.014), hw + 0.003, fy, -(hd + 0.014), 0.0058, MAT_GLOVE));
+    }
+    // Left thumb indexes forward flush against the lower-left pistol frame (strictly below the slide!)
+    const lThumb = capsuleSeg(-(hw + 0.007), 0.024, 0.002, -(hw + 0.007), 0.038, -0.038, 0.006, MAT_GLOVE);
+    left.add(lThumb);
+
+    const lWrist = new THREE.Vector3(-0.024, -0.024, hd + 0.028);
+    const lElbow = new THREE.Vector3(-0.22, -0.16, 0.35);
+    left.add(limbSegment(new THREE.Vector3(-0.014, -0.012, hd + 0.008), lWrist, 0.024, 0.027, MAT_CUFF));
+    left.add(limbSegment(lWrist, lElbow, 0.030, 0.044, MAT_SLEEVE));
+  } else {
+    // Melee CQB: offhand tucked low-left out of center HUD
+    left.position.set(-0.20, -0.15, -0.03);
+    left.add(capsuleSeg(-0.01, 0, -0.015, 0.01, 0, 0.015, 0.019, MAT_GLOVE));
+    const lWrist = new THREE.Vector3(-0.015, -0.015, 0.035);
+    const lElbow = new THREE.Vector3(-0.12, -0.13, 0.32);
+    left.add(limbSegment(new THREE.Vector3(0, -0.004, 0.018), lWrist, 0.024, 0.027, MAT_CUFF));
+    left.add(limbSegment(lWrist, lElbow, 0.030, 0.044, MAT_SLEEVE));
+  }
+
+  rig.root.add(left);
+  return left;
+}
+
+function buildMuzzleFlash(): THREE.Group {
+  const g = new THREE.Group();
+  const planeGeo = new THREE.PlaneGeometry(0.16, 0.16);
+  const p1 = new THREE.Mesh(planeGeo, MAT_FLASH);
+  const p2 = new THREE.Mesh(planeGeo, MAT_FLASH);
+  p2.rotation.y = Math.PI * 0.5;
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.17, 8), MAT_FLASH);
+  cone.rotation.x = -Math.PI * 0.5;
+  cone.position.z = -0.075;
+  p1.rotation.x = Math.PI * 0.5;
+  p1.position.z = -0.06;
+  g.add(p1, p2, cone);
+  return g;
+}

@@ -7,7 +7,7 @@ export type Action =
   | 'jump' | 'duck' | 'walk'
   | 'attack' | 'attack2' | 'reload' | 'inspect'
   | 'slot1' | 'slot2' | 'slot3' | 'lastWeapon'
-  | 'scoreboard';
+  | 'weaponPick' | 'scoreboard';
 
 export const ACTION_LABELS: Record<Action, string> = {
   forward: 'Move forward',
@@ -25,6 +25,7 @@ export const ACTION_LABELS: Record<Action, string> = {
   slot2: 'Sidearm',
   slot3: 'Knife',
   lastWeapon: 'Last weapon',
+  weaponPick: 'Weapon pick menu',
   scoreboard: 'Scoreboard',
 };
 
@@ -46,6 +47,7 @@ export const DEFAULT_BINDINGS: Bindings = {
   slot2: ['Digit2', ''],
   slot3: ['Digit3', ''],
   lastWeapon: ['KeyQ', ''],
+  weaponPick: ['KeyB', ''],
   scoreboard: ['Tab', ''],
 };
 

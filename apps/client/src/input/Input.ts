@@ -37,11 +37,14 @@ export class Input {
 
   /** Gameplay input is accepted only while true (in a match and pointer locked). */
   enabled = false;
+  /** Used only by `?dev=nolock` QA mode so canvas clicks & wheel work without pointer lock. */
+  allowUnlockedInput = false;
   rawInput = true;
   onLockChange: ((locked: boolean) => void) | null = null;
   onLockError: (() => void) | null = null;
   /** Escape pressed while the pointer is NOT locked (e.g. to close the pause menu). */
   onEscape: (() => void) | null = null;
+  onWeaponPick: (() => void) | null = null;
   onScoreboard: ((down: boolean) => void) | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement, bindings: Bindings) {
@@ -162,6 +165,7 @@ export class Input {
   private onAction(a: Action): void {
     if ((EDGE_ACTIONS as string[]).includes(a)) this.edges.push(a as EdgeAction);
     if (a === 'scoreboard') this.onScoreboard?.(true);
+    if (a === 'weaponPick') this.onWeaponPick?.();
   }
 
   private wheel(code: 'WheelUp' | 'WheelDown'): void {
@@ -184,7 +188,7 @@ export class Input {
     document.addEventListener('pointerlockerror', () => this.onLockError?.());
 
     document.addEventListener('mousemove', (e) => {
-      if (!this.locked || !this.enabled) return;
+      if ((!this.locked && !this.allowUnlockedInput) || !this.enabled) return;
       this.mouseDx += e.movementX;
       this.mouseDy += e.movementY;
     });
@@ -195,15 +199,15 @@ export class Input {
         this.press(`Mouse${e.button}`);
         return;
       }
-      if (!this.locked) return;
+      const onCanvas = e.target === this.canvas;
+      if (!this.locked && !(this.allowUnlockedInput && this.enabled && onCanvas)) return;
       e.preventDefault();
       this.press(`Mouse${e.button}`);
     });
     window.addEventListener('mouseup', (e) => this.release(`Mouse${e.button}`));
     window.addEventListener('contextmenu', (e) => {
-      if (this.locked || this.captureCb) e.preventDefault();
+      if (this.locked || this.captureCb || (this.allowUnlockedInput && this.enabled)) e.preventDefault();
     });
-    // Mouse4/5 would otherwise navigate back/forward.
     window.addEventListener('auxclick', (e) => {
       if (this.locked) e.preventDefault();
     });
@@ -211,7 +215,7 @@ export class Input {
     window.addEventListener(
       'wheel',
       (e) => {
-        if (!this.locked && !this.captureCb) return;
+        if (!this.locked && !this.captureCb && !(this.allowUnlockedInput && this.enabled)) return;
         e.preventDefault();
         if (e.deltaY === 0) return;
         this.wheel(e.deltaY > 0 ? 'WheelDown' : 'WheelUp');
@@ -231,7 +235,13 @@ export class Input {
         if (!this.locked) this.onEscape?.();
         return;
       }
-      if (this.locked) e.preventDefault(); // Tab, Ctrl+W-style combos, Space scrolling…
+      // Allow weaponPick (KeyB) to close the weapon modal even while unlocked/disabled
+      if (!this.enabled && !e.repeat && (this.codeToActions.get(e.code) ?? []).includes('weaponPick')) {
+        e.preventDefault();
+        this.onWeaponPick?.();
+        return;
+      }
+      if (this.locked) e.preventDefault();
       if (!e.repeat) this.press(e.code);
     });
     window.addEventListener('keyup', (e) => this.release(e.code));

@@ -2,37 +2,32 @@ import {
   buildGrayboxMap,
   ByteWriter,
   CollisionWorld,
-  createMoveState,
   decode,
   encode,
+  MatchSim,
   MsgType,
-  playerMove,
   PROTOCOL_VERSION,
-  TICK_DT,
   TICK_RATE,
-  WEAPONS,
   type MapData,
-  type PlayerMoveState,
+  type SimPlayer,
   type SnapshotPlayer,
+  type TeamIndex,
   type UserCmd,
 } from '@fragside/shared';
 
-export interface RoomPlayer {
-  id: number;
+export interface SessionState {
   sid: number;
-  name: string;
-  move: PlayerMoveState;
+  playerId: number;
   queue: UserCmd[];
   lastQueuedTick: number;
-  lastCmd: UserCmd;
-  lastProcessedTick: number;
-  hp: number;
 }
 
 export interface RoomOptions {
   roomId: string;
   maxPlayers: number;
   maxQueuedCmds: number;
+  /** When true (default), keeps a server-side bot opponent while a single human is in the room. */
+  botFill?: boolean;
   send: (sid: number, data: Uint8Array) => void;
   kick?: (sid: number, reason: string) => void;
   now?: () => number;
@@ -42,29 +37,42 @@ const ERR_PROTOCOL = 1;
 const ERR_ROOM_FULL = 2;
 
 /**
- * Authoritative simulation for one room. Pure (no sockets/threads) so it can be unit-tested and
- * also run inside a browser Web Worker for vs-Bot / Training (Phase 1/3).
+ * Authoritative 128-tick game room backed by `MatchSim`.
+ * Runs inside a worker thread on the server; handles handshake, input queues, weapon picks,
+ * server-side bot fill when 1 player is waiting for an opponent, and snapshot/event broadcasts.
  */
 export class Room {
   readonly map: MapData;
   readonly world: CollisionWorld;
-  readonly players = new Map<number, RoomPlayer>();
-  private readonly bySid = new Map<number, RoomPlayer>();
-  private nextPlayerId = 1;
-  private spawnCursor = 0;
-  tick = 0;
-  private readonly writer = new ByteWriter(2048);
+  readonly sim: MatchSim;
+  private readonly sessions = new Map<number, SessionState>();
+  private fillBotId: number | null = null;
+  private readonly writer = new ByteWriter(4096);
+  private readonly stepCmds = new Map<number, UserCmd>();
 
   constructor(private readonly opts: RoomOptions) {
     this.map = buildGrayboxMap();
     this.world = new CollisionWorld(this.map);
+    this.sim = new MatchSim({ mode: 'duel', map: this.map, world: this.world });
   }
 
+  /** Number of connected human players in this room. */
   get playerCount(): number {
-    return this.players.size;
+    return this.sessions.size;
   }
 
-  /** Handles one binary message from a session. */
+  get tick(): number {
+    return this.sim.tick;
+  }
+
+  get players(): Map<number, SimPlayer> {
+    return this.sim.players;
+  }
+
+  sessionOf(sid: number): SessionState | undefined {
+    return this.sessions.get(sid);
+  }
+
   onMessage(sid: number, data: Uint8Array): void {
     let msg;
     try {
@@ -73,38 +81,47 @@ export class Room {
       this.opts.kick?.(sid, 'malformed packet');
       return;
     }
-    const player = this.bySid.get(sid);
+    const sess = this.sessions.get(sid);
     switch (msg.type) {
       case MsgType.Hello: {
-        if (player) return;
+        if (sess) return;
         if (msg.protocol !== PROTOCOL_VERSION) {
           this.sendTo(sid, { type: MsgType.Error, code: ERR_PROTOCOL, message: `protocol mismatch (server ${PROTOCOL_VERSION})` });
           this.opts.kick?.(sid, 'protocol mismatch');
           return;
         }
-        if (this.players.size >= this.opts.maxPlayers) {
+        if (this.sessions.size >= this.opts.maxPlayers) {
           this.sendTo(sid, { type: MsgType.Error, code: ERR_ROOM_FULL, message: 'room full' });
           this.opts.kick?.(sid, 'room full');
           return;
         }
-        this.addPlayer(sid, sanitizeName(msg.name));
+        this.addHumanSession(sid, sanitizeName(msg.name));
         return;
       }
       case MsgType.Input: {
-        if (!player) return;
+        if (!sess) return;
         for (const c of msg.cmds) {
-          if (c.tick <= player.lastQueuedTick) continue; // redundant copy
+          if (c.tick <= sess.lastQueuedTick) continue;
           if (!Number.isFinite(c.yaw) || !Number.isFinite(c.pitch)) continue;
           c.pitch = Math.max(-1.55, Math.min(1.55, c.pitch));
-          player.queue.push(c);
-          player.lastQueuedTick = c.tick;
+          sess.queue.push(c);
+          sess.lastQueuedTick = c.tick;
         }
-        // Never let a client bank commands (speed-hack / burst protection)
-        while (player.queue.length > this.opts.maxQueuedCmds) player.queue.shift();
+        while (sess.queue.length > this.opts.maxQueuedCmds) sess.queue.shift();
+        return;
+      }
+      case MsgType.WeaponPick: {
+        if (!sess) return;
+        this.sim.pickWeapon(sess.playerId, msg.weaponId);
         return;
       }
       case MsgType.Ping: {
-        this.sendTo(sid, { type: MsgType.Pong, clientTime: msg.clientTime, serverTime: this.opts.now?.() ?? Date.now(), serverTick: this.tick });
+        this.sendTo(sid, {
+          type: MsgType.Pong,
+          clientTime: msg.clientTime,
+          serverTime: this.opts.now?.() ?? Date.now(),
+          serverTick: this.sim.tick,
+        });
         return;
       }
       default:
@@ -112,72 +129,146 @@ export class Room {
     }
   }
 
-  addPlayer(sid: number, name: string): RoomPlayer {
-    const spawn = this.map.spawns[this.spawnCursor++ % this.map.spawns.length];
-    const id = this.nextPlayerId++;
-    const p: RoomPlayer = {
-      id,
-      sid,
-      name,
-      move: createMoveState(spawn.x, spawn.y, spawn.z, spawn.yaw),
-      queue: [],
-      lastQueuedTick: -1,
-      lastCmd: { tick: 0, buttons: 0, yaw: spawn.yaw, pitch: 0, weaponSlot: 0 },
-      lastProcessedTick: 0,
-      hp: 100,
-    };
-    this.players.set(id, p);
-    this.bySid.set(sid, p);
-    this.sendTo(sid, { type: MsgType.Welcome, playerId: id, tickRate: TICK_RATE, serverTick: this.tick, mapId: this.map.id, roomId: this.opts.roomId });
+  private addHumanSession(sid: number, name: string): SimPlayer {
+    // Balance teams among humans
+    let h0 = 0;
+    let h1 = 0;
+    for (const s of this.sessions.values()) {
+      const sp = this.sim.players.get(s.playerId);
+      if (sp?.team === 0) h0++;
+      else if (sp?.team === 1) h1++;
+    }
+    const team: TeamIndex = h0 <= h1 ? 0 : 1;
+
+    // Remove fill bot before adding the second human so they get a clean human-vs-human match
+    const hadFillBot = this.fillBotId !== null && this.sessions.size >= 1;
+    if (hadFillBot && this.fillBotId !== null) {
+      this.sim.removePlayer(this.fillBotId);
+      this.fillBotId = null;
+    }
+
+    const p = this.sim.addPlayer({ name, team, isBot: false });
+    this.sessions.set(sid, { sid, playerId: p.id, queue: [], lastQueuedTick: -1 });
+    this.sendTo(sid, {
+      type: MsgType.Welcome,
+      playerId: p.id,
+      tickRate: TICK_RATE,
+      serverTick: this.sim.tick,
+      mapId: this.map.id,
+      roomId: this.opts.roomId,
+    });
+
+    this.syncBotFill();
+    if (hadFillBot || this.sessions.size === 2) {
+      this.sim.restartMatch();
+    }
     return p;
   }
 
   removeSession(sid: number): void {
-    const p = this.bySid.get(sid);
-    if (!p) return;
-    this.bySid.delete(sid);
-    this.players.delete(p.id);
+    const sess = this.sessions.get(sid);
+    if (!sess) return;
+    this.sessions.delete(sid);
+    this.sim.removePlayer(sess.playerId);
+    this.syncBotFill();
   }
 
-  /** Advances the simulation one tick and broadcasts a snapshot. */
-  step(): void {
-    this.tick++;
-    for (const p of this.players.values()) {
-      const cmd = p.queue.shift();
-      let use: UserCmd;
-      if (cmd) {
-        use = cmd;
-        p.lastCmd = cmd;
-        p.lastProcessedTick = cmd.tick;
-      } else {
-        // Packet loss / late input: repeat the last command. A held jump stays "held", so a
-        // repeated command can never trigger an extra jump.
-        use = p.lastCmd;
+  private syncBotFill(): void {
+    const allowFill = this.opts.botFill !== false && !this.opts.roomId.endsWith('-nobot');
+    if (!allowFill || this.sessions.size !== 1) {
+      if (this.fillBotId !== null) {
+        this.sim.removePlayer(this.fillBotId);
+        this.fillBotId = null;
       }
-      playerMove(p.move, use, this.world, TICK_DT, { maxSpeedUnits: WEAPONS.ak47.moveSpeedUnits });
-      if (p.move.y < this.map.bounds.min[1] - 4) this.respawn(p);
+      return;
+    }
+    if (this.fillBotId === null) {
+      const sole = [...this.sessions.values()][0];
+      const human = this.sim.players.get(sole.playerId);
+      const botTeam: TeamIndex = human?.team === 0 ? 1 : 0;
+      const bot = this.sim.addPlayer({
+        name: '[BOT] Kestrel',
+        team: botTeam,
+        isBot: true,
+        difficulty: 'challenging',
+      });
+      this.fillBotId = bot.id;
+      this.sim.restartMatch();
+    }
+  }
+
+  /** Advances the simulation one tick and broadcasts snapshots + events. */
+  step(): void {
+    if (this.sessions.size === 0) {
+      this.sim.tick++;
+      return;
+    }
+    this.stepCmds.clear();
+    for (const sess of this.sessions.values()) {
+      const cmd = sess.queue.shift();
+      if (cmd) this.stepCmds.set(sess.playerId, cmd);
+    }
+    const events = this.sim.step(this.stepCmds);
+    if (events.length > 0) {
+      const evBytes = encode({ type: MsgType.Events, events }, this.writer);
+      for (const sess of this.sessions.values()) this.opts.send(sess.sid, evBytes);
     }
     this.broadcastSnapshot();
   }
 
-  private respawn(p: RoomPlayer): void {
-    const s = this.map.spawns[(p.id - 1) % this.map.spawns.length];
-    p.move = createMoveState(s.x, s.y, s.z, s.yaw);
-  }
-
   private broadcastSnapshot(): void {
-    if (this.players.size === 0) return;
+    if (this.sessions.size === 0) return;
     const players: SnapshotPlayer[] = [];
-    for (const p of this.players.values()) {
+    for (const p of this.sim.players.values()) {
       const m = p.move;
+      const rt = this.sim.activeRuntime(p);
+      const flags =
+        (m.grounded ? 1 : 0) |
+        (m.ducked ? 2 : 0) |
+        (p.alive ? 4 : 0) |
+        (p.isBot ? 8 : 0) |
+        (rt.reloadEnd > 0 ? 16 : 0);
       players.push({
-        id: p.id, x: m.x, y: m.y, z: m.z, vx: m.vx, vy: m.vy, vz: m.vz, yaw: m.yaw, pitch: m.pitch,
-        flags: (m.grounded ? 1 : 0) | (m.ducked ? 2 : 0), duck: Math.round(m.duckAmount * 255), hp: p.hp,
+        id: p.id,
+        name: p.name,
+        team: p.team,
+        x: m.x, y: m.y, z: m.z,
+        vx: m.vx, vy: m.vy, vz: m.vz,
+        yaw: m.yaw, pitch: m.pitch,
+        flags,
+        duck: Math.round(m.duckAmount * 255),
+        stamina: Math.round(Math.min(240, m.stamina * 3)),
+        hp: p.hp,
+        weaponId: this.sim.activeWeaponId(p),
+        activeSlot: p.activeSlot,
+        primaryId: p.slots[1],
+        secondaryId: p.slots[2],
+        ammo: rt.ammo,
+        reserve: rt.reserve,
+        scopeLevel: rt.scopeLevel,
+        sprayIndex: rt.sprayIndex,
+        kills: p.kills,
+        deaths: p.deaths,
         lastCmdTick: p.lastProcessedTick,
       });
     }
-    const bytes = encode({ type: MsgType.Snapshot, tick: this.tick, players }, this.writer);
-    for (const p of this.players.values()) this.opts.send(p.sid, bytes);
+    const bytes = encode(
+      {
+        type: MsgType.Snapshot,
+        tick: this.sim.tick,
+        match: {
+          phase: this.sim.phase,
+          round: this.sim.score.round,
+          overtime: this.sim.score.overtime,
+          score: [this.sim.score.score[0], this.sim.score.score[1]],
+          team0Side: this.sim.score.team0Side,
+          timeLeftSec: this.sim.phaseRemainingSec,
+        },
+        players,
+      },
+      this.writer,
+    );
+    for (const sess of this.sessions.values()) this.opts.send(sess.sid, bytes);
   }
 
   private sendTo(sid: number, msg: Parameters<typeof encode>[0]): void {

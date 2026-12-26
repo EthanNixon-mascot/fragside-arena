@@ -4,8 +4,10 @@ import {
   helloFor,
   INPUT_REDUNDANCY,
   MsgType,
+  type SimEvent,
   type SnapshotMsg,
   type UserCmd,
+  type WeaponId,
   type WelcomeMsg,
 } from '@fragside/shared';
 
@@ -34,6 +36,7 @@ export class NetClient {
 
   onWelcome: ((w: WelcomeMsg) => void) | null = null;
   onSnapshot: ((s: SnapshotMsg, recvTime: number) => void) | null = null;
+  onEvents: ((events: SimEvent[]) => void) | null = null;
   onClose: ((reason: string) => void) | null = null;
 
   connect(name: string, room: string): void {
@@ -70,6 +73,9 @@ export class NetClient {
           this.lastServerTick = msg.tick;
           this.onSnapshot?.(msg, performance.now());
           break;
+        case MsgType.Events:
+          this.onEvents?.(msg.events);
+          break;
         case MsgType.Pong: {
           const rtt = performance.now() - msg.clientTime;
           this.stats.pingMs = this.stats.pingMs === 0 ? rtt : this.stats.pingMs * 0.7 + rtt * 0.3;
@@ -91,6 +97,10 @@ export class NetClient {
     if (this.recent.length > INPUT_REDUNDANCY) this.recent.shift();
     if (!this.welcome) return;
     this.sendRaw(encode({ type: MsgType.Input, ackTick: this.lastServerTick, cmds: this.recent }));
+  }
+
+  sendWeaponPick(weaponId: WeaponId): void {
+    this.sendRaw(encode({ type: MsgType.WeaponPick, weaponId }));
   }
 
   get connected(): boolean {
