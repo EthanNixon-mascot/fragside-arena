@@ -12,6 +12,7 @@ import { SoundFX } from '../audio/SoundFX';
 import { GameSession, type SessionConfig } from '../game/GameSession';
 import { Input } from '../input/Input';
 import { buildEnvironment, buildMapMeshes } from '../render/MapRenderer';
+import { OperatorMesh } from '../render/OperatorMesh';
 import { loadSettings, type Settings } from '../settings/Settings';
 import { h } from '../ui/dom';
 import { Hud } from '../ui/Hud';
@@ -36,6 +37,7 @@ export class App {
   private readonly input: Input;
   private readonly sfx = new SoundFX();
   private readonly menuCamera: THREE.PerspectiveCamera;
+  private readonly menuOperator: OperatorMesh;
   private readonly hud: Hud;
   private readonly settingsPanel: SettingsPanel;
   private readonly weaponModal: WeaponPickModal;
@@ -58,19 +60,26 @@ export class App {
     this.settings = loadSettings();
     this.sfx.volume = this.settings.masterVolume;
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    const isSoftwareGl = detectSoftwareWebGL();
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: !isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(devicePixelRatio, 2));
     this.renderer.setSize(innerWidth, innerHeight, false);
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.toneMappingExposure = 1.06;
 
     this.map = buildGrayboxMap();
     this.world = new CollisionWorld(this.map);
     this.scene.add(buildMapMeshes(this.map));
     buildEnvironment(this.scene, this.map);
-    this.menuCamera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 1200);
+    this.menuCamera = new THREE.PerspectiveCamera(44, innerWidth / innerHeight, 0.1, 1200);
+    this.menuOperator = new OperatorMesh(900, 0);
+    this.scene.add(this.menuOperator.root);
 
     this.devNoLock = new URLSearchParams(location.search).get('dev') === 'nolock';
 
@@ -174,12 +183,7 @@ export class App {
   /** Allows `?weapon=usp|glock|knife` QA URLs to inspect sidearms and combat knife directly. */
   private applyForcedSlotOrWeapon(wep: WeaponId | null): void {
     if (!wep || !this.session) return;
-    if (wep === 'usp' || wep === 'glock') {
-      this.session.viewmodel.setWeapon(wep);
-      (this.session as unknown as { pendingSlotReq: number }).pendingSlotReq = 2;
-    } else if (wep === 'knife') {
-      (this.session as unknown as { pendingSlotReq: number }).pendingSlotReq = 3;
-    }
+    this.session.forceEquipWeapon(wep);
   }
 
   private playerName(): string {
@@ -199,6 +203,7 @@ export class App {
 
   startSession(cfg: SessionConfig): void {
     this.leaveGame();
+    this.menuOperator.root.visible = false;
     const sess = new GameSession(cfg, this.scene, this.map, this.world, this.input, this.settings, this.hud, this.sfx);
     sess.resize(innerWidth, innerHeight);
     sess.onDisconnect = (reason) => {
@@ -230,6 +235,7 @@ export class App {
     this.input.unlock();
     this.suppressPauseOnUnlock = false;
     this.state = 'menu';
+    this.menuOperator.root.visible = true;
     this.hud.show(false);
     this.weaponModal.el.classList.add('hidden');
     this.pauseEl.classList.add('hidden');
@@ -292,9 +298,21 @@ export class App {
       this.session.renderViewmodel(this.renderer);
     } else {
       this.menuTime += dt;
-      const a = this.menuTime * 0.05 + 0.6;
-      this.menuCamera.position.set(Math.sin(a) * 29, 14.5, Math.cos(a) * 29);
-      this.menuCamera.lookAt(0, 0.8, 0);
+      const sway = Math.sin(this.menuTime * 0.42);
+      this.menuOperator.update(dt, {
+        x: 0.0,
+        y: 0.0,
+        z: 10.6,
+        vx: 0,
+        vz: 0,
+        yaw: Math.PI + 0.24 + sway * 0.04,
+        pitch: Math.sin(this.menuTime * 0.7) * 0.03,
+        duckAmount: 0,
+        alive: true,
+        weaponId: this.favoriteWeapon,
+      });
+      this.menuCamera.position.set(0.32 + sway * 0.22, 1.38, 13.45);
+      this.menuCamera.lookAt(-0.04, 1.14, 10.2);
       this.renderer.render(this.scene, this.menuCamera);
     }
   }
@@ -480,7 +498,7 @@ export class App {
         ),
         h('div', { class: 'card', id: 'server-card' }, h('div', { class: 'card-title' }, '128-TICK SERVER'), h('pre', { id: 'server-status' }, '…')),
       ),
-      h('div', { class: 'menu-foot' }, `FRAGSIDE ARENA · build ${BUILD} · Phase 1 Tactical Gameplay`),
+      h('div', { class: 'menu-foot' }, `FRAGSIDE ARENA · build ${BUILD} · Phase 2 Military Art Pass · Open-Licensed CC0 / CC-BY 4.0 Assets (CREDITS.md)`),
     );
   }
 
@@ -544,5 +562,20 @@ export class App {
       .catch(() => {
         el.textContent = 'local mode ready';
       });
+  }
+}
+
+function detectSoftwareWebGL(): boolean {
+  try {
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+    if (!gl) return false;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = String(
+      ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+    );
+    return /SwiftShader|llvmpipe|Software Rasterizer/i.test(renderer);
+  } catch {
+    return false;
   }
 }

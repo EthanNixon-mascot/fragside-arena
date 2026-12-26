@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WEAPONS, type WeaponId } from '@fragside/shared';
+import { ASSETS } from './AssetRegistry';
 import { buildWeaponModel, type WeaponModelRig } from './WeaponModels';
 
 const MAT_SLEEVE = new THREE.MeshStandardMaterial({ color: 0x24303d, roughness: 0.85, metalness: 0.05 });
@@ -23,14 +24,14 @@ interface BuiltViewmodel {
 }
 
 const HIP_POS: Record<WeaponId, [number, number, number]> = {
-  m4a1: [0.175, -0.165, -0.25],
-  ak47: [0.175, -0.162, -0.24],
-  awm: [0.18, -0.175, -0.22],
-  mp5sd: [0.17, -0.16, -0.26],
-  deagle: [0.15, -0.145, -0.35],
-  usp: [0.15, -0.142, -0.34],
-  glock: [0.15, -0.142, -0.35],
-  knife: [0.175, -0.155, -0.33],
+  m4a1: [0.165, -0.155, -0.23],
+  ak47: [0.165, -0.155, -0.23],
+  awm: [0.168, -0.162, -0.21],
+  mp5sd: [0.162, -0.152, -0.24],
+  deagle: [0.138, -0.148, -0.31],
+  usp: [0.138, -0.145, -0.30],
+  glock: [0.138, -0.148, -0.30],
+  knife: [0.165, -0.155, -0.29],
 };
 
 const WEAPON_MASS: Record<WeaponId, number> = {
@@ -102,21 +103,27 @@ export class ViewmodelRig {
     this.flashMesh = buildMuzzleFlash();
     this.flashMesh.visible = false;
 
-    for (const id of Object.keys(WEAPONS) as WeaponId[]) {
-      const rig = buildWeaponModel(id);
-      const leftHandGroup = attachGlovedHands(rig);
-      const [hx, hy, hz] = HIP_POS[id];
-      rig.root.visible = id === this.currentId;
-      this.holder.add(rig.root);
-      this.models.set(id, {
-        rig,
-        leftHandGroup,
-        leftHandRest: leftHandGroup.position.clone(),
-        magRest: rig.magNode ? rig.magNode.position.clone() : new THREE.Vector3(),
-        hipPos: new THREE.Vector3(hx, hy, hz),
-      });
-    }
+    this.ensureModel(this.currentId);
     this.attachFlashTo(this.currentId);
+  }
+
+  private ensureModel(id: WeaponId): BuiltViewmodel {
+    let existing = this.models.get(id);
+    if (existing) return existing;
+    const rig = buildWeaponModel(id);
+    const leftHandGroup = attachGlovedHands(rig);
+    const [hx, hy, hz] = HIP_POS[id];
+    rig.root.visible = id === this.currentId;
+    this.holder.add(rig.root);
+    existing = {
+      rig,
+      leftHandGroup,
+      leftHandRest: leftHandGroup.position.clone(),
+      magRest: rig.magNode ? rig.magNode.position.clone() : new THREE.Vector3(),
+      hipPos: new THREE.Vector3(hx, hy, hz),
+    };
+    this.models.set(id, existing);
+    return existing;
   }
 
   resize(w: number, h: number): void {
@@ -125,12 +132,12 @@ export class ViewmodelRig {
   }
 
   setWeapon(id: WeaponId): void {
-    if (id === this.currentId) return;
+    if (id === this.currentId && this.models.has(id)) return;
     const prev = this.models.get(this.currentId);
     if (prev) prev.rig.root.visible = false;
     this.currentId = id;
-    const next = this.models.get(id);
-    if (next) next.rig.root.visible = true;
+    const next = this.ensureModel(id);
+    next.rig.root.visible = true;
     this.attachFlashTo(id);
     this.inspectTimer = 0;
     this.recoilBack = this.recoilBackVel = 0;
@@ -149,27 +156,27 @@ export class ViewmodelRig {
       return;
     }
     const heavy =
-      weaponId === 'awm' ? 2.55 : weaponId === 'deagle' ? 1.95 : weaponId === 'ak47' ? 1.42 : weaponId === 'm4a1' ? 1.18 : 0.92;
+      weaponId === 'awm' ? 2.1 : weaponId === 'deagle' ? 1.6 : weaponId === 'ak47' ? 1.22 : weaponId === 'm4a1' ? 1.05 : 0.85;
 
-    // Immediate mechanical jolt + high-momentum kinetic slam into the operator's shoulder
-    this.recoilBack = Math.min(0.135, this.recoilBack + 0.026 * heavy);
-    this.recoilBackVel = Math.min(2.35, this.recoilBackVel + 1.08 * heavy);
-    this.recoilUp = Math.min(0.052, this.recoilUp + 0.010 * heavy);
-    this.recoilUpVel = Math.min(1.20, this.recoilUpVel + 0.44 * heavy);
-    this.recoilPitch = Math.min(0.46, this.recoilPitch + 0.078 * heavy);
-    this.recoilPitchVel = Math.min(6.2, this.recoilPitchVel + 2.85 * heavy);
+    // Tight CS2-style straight-back mechanical kick (~3-5 cm) with controlled ~5-7° muzzle rise
+    this.recoilBack = Math.min(0.052, this.recoilBack + 0.011 * heavy);
+    this.recoilBackVel = Math.min(1.05, this.recoilBackVel + 0.44 * heavy);
+    this.recoilUp = Math.min(0.018, this.recoilUp + 0.0032 * heavy);
+    this.recoilUpVel = Math.min(0.45, this.recoilUpVel + 0.16 * heavy);
+    this.recoilPitch = Math.min(0.115, this.recoilPitch + 0.022 * heavy);
+    this.recoilPitchVel = Math.min(2.1, this.recoilPitchVel + 0.92 * heavy);
     const twistDir = Math.random() < 0.74 ? 1 : -0.65;
-    this.recoilRollVel += twistDir * (1.45 + Math.random() * 0.75) * heavy;
+    this.recoilRollVel += twistDir * (0.48 + Math.random() * 0.28) * heavy;
 
     this.slideKick = 1.0;
     this.inspectTimer = 0;
     this.spawnBrassShell(weaponId);
 
     const suppressed = weaponId === 'mp5sd' || weaponId === 'usp';
-    this.flashMesh.scale.setScalar(suppressed ? 0.45 : weaponId === 'awm' ? 1.75 : weaponId === 'deagle' ? 1.45 : 1.24);
+    this.flashMesh.scale.setScalar(suppressed ? 0.45 : weaponId === 'awm' ? 1.55 : weaponId === 'deagle' ? 1.32 : 1.15);
     this.flashMesh.rotation.z = Math.random() * Math.PI * 2;
     this.flashMesh.visible = true;
-    this.flashTimer = suppressed ? 0.028 : 0.052;
+    this.flashTimer = suppressed ? 0.026 : 0.046;
   }
 
   private spawnBrassShell(weaponId: WeaponId): void {
@@ -200,8 +207,8 @@ export class ViewmodelRig {
 
   onMouseLook(dx: number, dy: number): void {
     const mass = WEAPON_MASS[this.currentId];
-    this.swayXVel = Math.max(-0.85, Math.min(0.85, this.swayXVel - dx * 0.0022 * mass));
-    this.swayYVel = Math.max(-0.75, Math.min(0.75, this.swayYVel + dy * 0.0020 * mass));
+    this.swayXVel = Math.max(-0.55, Math.min(0.55, this.swayXVel - dx * 0.0016 * mass));
+    this.swayYVel = Math.max(-0.48, Math.min(0.48, this.swayYVel + dy * 0.0015 * mass));
   }
 
   /** World-space position of the active first-person muzzle (for local bullet tracers). */
@@ -235,30 +242,30 @@ export class ViewmodelRig {
     // Integrate 2nd-order shoulder recoil + weapon mass-inertia springs (sub-stepped at <= 1/240 s)
     const mass = WEAPON_MASS[this.currentId];
     const recoilStiffScale = 1 / Math.sqrt(mass);
-    const swayStiff = 210 / mass;
-    const swayDamp = 22 / Math.sqrt(mass);
+    const swayStiff = 230 / mass;
+    const swayDamp = 24 / Math.sqrt(mass);
 
     const sdt = Math.min(dt, 0.1);
     const springSteps = Math.max(1, Math.ceil(sdt * 240));
     const sh = sdt / springSteps;
     for (let i = 0; i < springSteps; i++) {
-      this.recoilBackVel += (-310 * recoilStiffScale * this.recoilBack - 25 * this.recoilBackVel) * sh;
-      this.recoilBack = Math.max(-0.012, Math.min(0.145, this.recoilBack + this.recoilBackVel * sh));
+      this.recoilBackVel += (-410 * recoilStiffScale * this.recoilBack - 32 * this.recoilBackVel) * sh;
+      this.recoilBack = Math.max(-0.006, Math.min(0.056, this.recoilBack + this.recoilBackVel * sh));
 
-      this.recoilUpVel += (-280 * recoilStiffScale * this.recoilUp - 24 * this.recoilUpVel) * sh;
-      this.recoilUp = Math.max(-0.010, Math.min(0.062, this.recoilUp + this.recoilUpVel * sh));
+      this.recoilUpVel += (-380 * recoilStiffScale * this.recoilUp - 30 * this.recoilUpVel) * sh;
+      this.recoilUp = Math.max(-0.005, Math.min(0.020, this.recoilUp + this.recoilUpVel * sh));
 
-      this.recoilPitchVel += (-250 * recoilStiffScale * this.recoilPitch - 22 * this.recoilPitchVel) * sh;
-      this.recoilPitch = Math.max(-0.05, Math.min(0.50, this.recoilPitch + this.recoilPitchVel * sh));
+      this.recoilPitchVel += (-360 * recoilStiffScale * this.recoilPitch - 29 * this.recoilPitchVel) * sh;
+      this.recoilPitch = Math.max(-0.02, Math.min(0.125, this.recoilPitch + this.recoilPitchVel * sh));
 
-      this.recoilRollVel += (-280 * recoilStiffScale * this.recoilRoll - 23 * this.recoilRollVel) * sh;
-      this.recoilRoll = Math.max(-0.26, Math.min(0.26, this.recoilRoll + this.recoilRollVel * sh));
+      this.recoilRollVel += (-370 * recoilStiffScale * this.recoilRoll - 29 * this.recoilRollVel) * sh;
+      this.recoilRoll = Math.max(-0.085, Math.min(0.085, this.recoilRoll + this.recoilRollVel * sh));
 
       this.swayXVel += (-swayStiff * this.swayX - swayDamp * this.swayXVel) * sh;
-      this.swayX = Math.max(-0.042, Math.min(0.042, this.swayX + this.swayXVel * sh));
+      this.swayX = Math.max(-0.028, Math.min(0.028, this.swayX + this.swayXVel * sh));
 
       this.swayYVel += (-swayStiff * this.swayY - swayDamp * this.swayYVel) * sh;
-      this.swayY = Math.max(-0.036, Math.min(0.036, this.swayY + this.swayYVel * sh));
+      this.swayY = Math.max(-0.024, Math.min(0.024, this.swayY + this.swayYVel * sh));
     }
 
     this.slideKick *= Math.exp(-34 * sdt);
@@ -408,11 +415,53 @@ function roundedBox(w: number, h: number, d: number, mat: THREE.Material, x: num
 }
 
 /**
- * Constructs anatomical gloved hands & tactical sleeves wrapped strictly around the exterior faces
- * of `rig.gripRight` and `rig.gripLeft` using smooth capsule phalanges so fingers never penetrate
- * the receiver and thumbs always press flush against the grip/handguard surface.
+ * Mounts the shared DJMaesen 1K PBR leather-gloved & woven-sleeve first-person arm rig
+ * (`fp_arms_{rifle,pistol,heavy}.glb` scaled 0.50 into real meters) by aligning its authored
+ * `RightGripFrame` and `LeftGripFrame` socket nodes directly onto `rig.gripRight.pos` and
+ * `rig.gripLeft.pos`. Falls back to procedural capsule gloves only in headless tests.
  */
 function attachGlovedHands(rig: WeaponModelRig): THREE.Group {
+  const armGltf = ASSETS.arms[rig.armPose];
+  if (armGltf) {
+    const ARM_SCALE = 0.5;
+    const armClone = armGltf.scene.clone(true);
+    const rSrc = armClone.getObjectByName('RightArm');
+    const lSrc = armClone.getObjectByName('LeftArm');
+    const rFrame = armClone.getObjectByName('RightGripFrame');
+    const lFrame = armClone.getObjectByName('LeftGripFrame');
+
+    if (rSrc && lSrc && rFrame && lFrame) {
+      const rightPivot = new THREE.Group();
+      rightPivot.name = 'FP_RightArmPivot';
+      rSrc.scale.setScalar(ARM_SCALE);
+      rSrc.position.set(
+        rig.gripRight.pos.x - rFrame.position.x * ARM_SCALE,
+        rig.gripRight.pos.y - rFrame.position.y * ARM_SCALE,
+        rig.gripRight.pos.z - rFrame.position.z * ARM_SCALE,
+      );
+      rightPivot.add(rSrc);
+      rig.root.add(rightPivot);
+
+      const leftPivot = new THREE.Group();
+      leftPivot.name = 'FP_LeftArmPivot';
+      lSrc.scale.setScalar(ARM_SCALE);
+      if (rig.gripLeft.kind === 'offhand_guard') {
+        // Melee CQB: tuck left gloved support arm into a low tactical guard below the blade
+        lSrc.position.set(-0.09, -0.14, 0.04);
+        lSrc.rotation.set(0.18, 0.22, -0.12);
+      } else {
+        lSrc.position.set(
+          rig.gripLeft.pos.x - lFrame.position.x * ARM_SCALE,
+          rig.gripLeft.pos.y - lFrame.position.y * ARM_SCALE,
+          rig.gripLeft.pos.z - lFrame.position.z * ARM_SCALE,
+        );
+      }
+      leftPivot.add(lSrc);
+      rig.root.add(leftPivot);
+      return leftPivot;
+    }
+  }
+
   const hw = rig.gripRight.width * 0.5;
   const hd = rig.gripRight.depth * 0.5;
 

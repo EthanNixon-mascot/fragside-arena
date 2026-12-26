@@ -118,7 +118,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 36, armorPenetration: 0.775, rangeModifier: 0.98, penetrationPower: 2.0, maxRange: 200,
     moveSpeedUnits: 215, shotSlowdown: 0.065, shotStamina: 8.2,
     spread: { stand: 0.07, crouch: 0.048, move: 6.8, air: 10.5, perShot: 0.48, recoverTime: 0.44 },
-    recoil: { pattern: AK47_PATTERN, viewKick: 0.64, resetTime: 0.56 },
+    recoil: { pattern: AK47_PATTERN, viewKick: 0.36, resetTime: 0.56 },
     tracerEvery: 1,
   },
   m4a1: {
@@ -127,7 +127,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 33, armorPenetration: 0.70, rangeModifier: 0.97, penetrationPower: 2.0, maxRange: 200,
     moveSpeedUnits: 225, shotSlowdown: 0.055, shotStamina: 7.2,
     spread: { stand: 0.055, crouch: 0.038, move: 5.8, air: 9.8, perShot: 0.40, recoverTime: 0.39 },
-    recoil: { pattern: M4A1_PATTERN, viewKick: 0.62, resetTime: 0.50 },
+    recoil: { pattern: M4A1_PATTERN, viewKick: 0.35, resetTime: 0.50 },
     tracerEvery: 1,
   },
   awm: {
@@ -136,7 +136,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 115, armorPenetration: 0.975, rangeModifier: 0.99, penetrationPower: 2.5, maxRange: 300,
     moveSpeedUnits: 200, scopedMoveSpeedUnits: 100, shotSlowdown: 0.20, shotStamina: 24.0,
     spread: { stand: 0.0, crouch: 0.0, move: 8.5, air: 15, perShot: 0, recoverTime: 0.28, unscoped: 6.2 },
-    recoil: { pattern: AWM_PATTERN, viewKick: 0.78, resetTime: 1.25 },
+    recoil: { pattern: AWM_PATTERN, viewKick: 0.46, resetTime: 1.25 },
     scope: { fovs: [40, 12] },
     tracerEvery: 1,
   },
@@ -146,7 +146,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 53, armorPenetration: 0.932, rangeModifier: 0.85, penetrationPower: 2.0, maxRange: 150,
     moveSpeedUnits: 230, shotSlowdown: 0.11, shotStamina: 13.0,
     spread: { stand: 0.09, crouch: 0.065, move: 4.8, air: 9.5, perShot: 2.35, recoverTime: 0.72 },
-    recoil: { pattern: DEAGLE_PATTERN, viewKick: 0.72, resetTime: 0.72 },
+    recoil: { pattern: DEAGLE_PATTERN, viewKick: 0.42, resetTime: 0.72 },
     tracerEvery: 1,
   },
   mp5sd: {
@@ -155,7 +155,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 27, armorPenetration: 0.625, rangeModifier: 0.85, penetrationPower: 1.0, maxRange: 120,
     moveSpeedUnits: 235, shotSlowdown: 0.032, shotStamina: 5.4,
     spread: { stand: 0.13, crouch: 0.095, move: 2.9, air: 7.2, perShot: 0.28, recoverTime: 0.34 },
-    recoil: { pattern: MP5_PATTERN, viewKick: 0.58, resetTime: 0.44 },
+    recoil: { pattern: MP5_PATTERN, viewKick: 0.32, resetTime: 0.44 },
     tracerEvery: 1,
   },
   usp: {
@@ -164,7 +164,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 35, armorPenetration: 0.505, rangeModifier: 0.91, penetrationPower: 1.0, maxRange: 100,
     moveSpeedUnits: 240, shotSlowdown: 0.045, shotStamina: 5.5,
     spread: { stand: 0.075, crouch: 0.05, move: 3.1, air: 6.8, perShot: 0.78, recoverTime: 0.38 },
-    recoil: { pattern: USP_PATTERN, viewKick: 0.60, resetTime: 0.46 },
+    recoil: { pattern: USP_PATTERN, viewKick: 0.36, resetTime: 0.46 },
     tracerEvery: 1,
   },
   glock: {
@@ -173,7 +173,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 30, armorPenetration: 0.47, rangeModifier: 0.85, penetrationPower: 1.0, maxRange: 100,
     moveSpeedUnits: 240, shotSlowdown: 0.04, shotStamina: 5.0,
     spread: { stand: 0.10, crouch: 0.08, move: 3.2, air: 6.8, perShot: 0.66, recoverTime: 0.35 },
-    recoil: { pattern: GLOCK_PATTERN, viewKick: 0.60, resetTime: 0.44 },
+    recoil: { pattern: GLOCK_PATTERN, viewKick: 0.36, resetTime: 0.44 },
     tracerEvery: 1,
   },
   knife: {

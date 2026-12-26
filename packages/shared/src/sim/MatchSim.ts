@@ -346,6 +346,18 @@ export class MatchSim {
     return true;
   }
 
+  /** Equips a sidearm (`usp` or `glock`) into slot 2 and switches to it during training or freeze time. */
+  setSidearm(playerId: number, weaponId: 'usp' | 'glock'): boolean {
+    const p = this.players.get(playerId);
+    const def = WEAPONS[weaponId];
+    if (!p || !def || def.slot !== 'secondary') return false;
+    p.slots[2] = weaponId;
+    p.weapons[2] = createWeaponRuntime(def, this.simTime);
+    if (p.activeSlot !== 2) p.lastSlot = p.activeSlot;
+    p.activeSlot = 2;
+    return true;
+  }
+
   activeWeaponId(p: SimPlayer): WeaponId {
     return p.slots[p.activeSlot];
   }

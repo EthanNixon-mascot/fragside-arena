@@ -1,4 +1,5 @@
 import type { WeaponId } from '@fragside/shared';
+import { ASSETS, type SampleShotKind } from '../render/AssetRegistry';
 
 interface BusGraph {
   dry: GainNode;
@@ -7,15 +8,11 @@ interface BusGraph {
 }
 
 /**
- * Multi-layer procedural WebAudio firearms & tactical foley engine.
+ * Hybrid acoustic + 5-layer procedural WebAudio firearms & tactical foley engine.
  *
- * Every gunshot is synthesized from 5 distinct physical layers routed through soft-saturation,
- * stereo concrete-courtyard early reflections + reverb convolver, and a master glue compressor:
- *  1. Sub-bass chest thump (36–155 Hz pitch-dropped sine/triangle punch)
- *  2. Saturated powder-blast body (180–950 Hz warm waveshaped roar, caliber-tuned)
- *  3. High-SPL muzzle crack / supersonic snap (2.4–6.2 kHz micro-transient)
- *  4. Mechanical steel bolt-carrier / slide reciprocation clack (+24..46 ms)
- *  5. Stereo courtyard acoustic tail (ConvolverNode impulse response + brass casing concrete clink)
+ * Blends live-recorded CC0 1.0 firearm transients (The Free Firearms SFX Library) with 5-layer
+ * physical synthesis (sub-bass chest thump, waveshaped powder body, supersonic crack, mechanical
+ * steel bolt reciprocation, and stereo concrete-courtyard ConvolverNode reverb + brass clinks).
  */
 export class SoundFX {
   private ctx: AudioContext | null = null;
@@ -23,6 +20,8 @@ export class SoundFX {
   private brownBuf: AudioBuffer | null = null;
   private driveCurve: Float32Array<ArrayBuffer> | null = null;
   private bus: BusGraph | null = null;
+  private readonly sampleBufs: Partial<Record<SampleShotKind, AudioBuffer>> = {};
+  private samplesDecoding = false;
   volume = 0.7;
 
   private ensure(): AudioContext | null {
@@ -36,9 +35,28 @@ export class SoundFX {
       this.driveCurve = this.makeSaturationCurve(3.4);
       this.bus = this.buildMasterBus(ctx);
     }
+    if (!this.samplesDecoding && ASSETS.loaded) {
+      this.samplesDecoding = true;
+      void this.decodeLoadedSamples(this.ctx);
+    }
     if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
     if (this.bus) this.bus.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.015);
     return this.ctx;
+  }
+
+  private async decodeLoadedSamples(ctx: AudioContext): Promise<void> {
+    const kinds: SampleShotKind[] = ['ak47', 'm4a1', 'sniper', 'pistol'];
+    await Promise.all(
+      kinds.map(async (k) => {
+        const raw = ASSETS.audioRaw[k];
+        if (!raw) return;
+        try {
+          this.sampleBufs[k] = await ctx.decodeAudioData(raw.slice(0));
+        } catch {
+          // Ignore decode failures in restricted headless environments
+        }
+      }),
+    );
   }
 
   private buildMasterBus(ctx: AudioContext): BusGraph {
@@ -147,6 +165,9 @@ export class SoundFX {
       return;
     }
 
+    // Layer 0: Live-recorded CC0 1.0 firearm acoustic transient (filtered for suppressed weapons & distance)
+    this.playAcousticSample(ctx, weaponId, detune, dryAtten, wetAtten, distanceMeters);
+
     switch (weaponId) {
       case 'ak47': {
         // Heavy 7.62×39mm: deep sub-chest slam + woody mid-low saturated bark + sharp muzzle crack + AK steel bolt carrier clack
@@ -236,6 +257,49 @@ export class SoundFX {
         break;
       }
     }
+  }
+
+  private playAcousticSample(
+    ctx: AudioContext,
+    weaponId: WeaponId,
+    detune: number,
+    dryAtten: number,
+    wetAtten: number,
+    distanceMeters: number,
+  ): void {
+    if (!this.bus) return;
+    const map: Partial<Record<WeaponId, { kind: SampleShotKind; rate: number; gain: number; lpHz: number }>> = {
+      ak47: { kind: 'ak47', rate: 1.0, gain: 0.72, lpHz: 11000 },
+      m4a1: { kind: 'm4a1', rate: 1.02, gain: 0.68, lpHz: 12000 },
+      awm: { kind: 'sniper', rate: 0.90, gain: 0.92, lpHz: 11000 },
+      deagle: { kind: 'sniper', rate: 1.18, gain: 0.78, lpHz: 10500 },
+      mp5sd: { kind: 'm4a1', rate: 1.16, gain: 0.32, lpHz: 1850 },
+      usp: { kind: 'pistol', rate: 1.04, gain: 0.34, lpHz: 1950 },
+      glock: { kind: 'pistol', rate: 1.08, gain: 0.66, lpHz: 10500 },
+    };
+    const cfg = map[weaponId];
+    if (!cfg) return;
+    const buf = this.sampleBufs[cfg.kind];
+    if (!buf) return;
+
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = cfg.rate * detune;
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    const distCutoff = distanceMeters > 1 ? Math.max(900, 12000 / (1 + distanceMeters * 0.08)) : 16000;
+    lp.frequency.value = Math.min(cfg.lpHz, distCutoff);
+
+    const dryG = ctx.createGain();
+    dryG.gain.value = cfg.gain * dryAtten;
+    const wetG = ctx.createGain();
+    wetG.gain.value = cfg.gain * 0.55 * wetAtten;
+
+    src.connect(lp);
+    lp.connect(dryG).connect(this.bus.dry);
+    lp.connect(wetG).connect(this.bus.reverbSend);
+    src.start(ctx.currentTime);
   }
 
   playHitMarker(headshot: boolean, killed: boolean): void {
