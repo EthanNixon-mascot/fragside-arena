@@ -332,6 +332,18 @@ export function shotDirection(
   return out.set(-Math.sin(y) * cp, Math.sin(p), -Math.cos(y) * cp).normalize();
 }
 
+/** Applies deterministic movement speed loss & stamina bump when a firearm discharges. */
+export function applyShotSlowdown(mv: PlayerMoveState, def: WeaponDef): void {
+  if (def.shotSlowdown > 0) {
+    const keep = Math.max(0.45, 1 - def.shotSlowdown);
+    mv.vx *= keep;
+    mv.vz *= keep;
+  }
+  if (def.shotStamina > 0) {
+    mv.stamina = Math.min(MOVE.staminaMax, mv.stamina + def.shotStamina);
+  }
+}
+
 /** Forward vector from view angles (three.js convention). */
 export function viewForward(out: Vector3, yaw: number, pitch: number): Vector3 {
   const cp = Math.cos(pitch);
