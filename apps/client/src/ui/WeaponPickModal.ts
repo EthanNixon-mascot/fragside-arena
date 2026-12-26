@@ -26,8 +26,8 @@ function spraySvg(def: WeaponDef): SVGSVGElement {
   const pts: string[] = [];
   for (let i = 0; i < pat.length; i++) {
     // yaw > 0 = left -> x decreases; pitch > 0 = up -> y decreases
-    const x = 40 - pat[i].yaw * 9.5;
-    const y = 76 - pat[i].pitch * 8.2;
+    const x = 40 - pat[i].yaw * 5.2;
+    const y = 78 - pat[i].pitch * 4.7;
     pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
 
     const dot = document.createElementNS(ns, 'circle');

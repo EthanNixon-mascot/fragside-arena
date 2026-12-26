@@ -74,68 +74,69 @@ export interface WeaponDef {
 
 const P = (pitch: number, yaw: number): RecoilPoint => ({ pitch, yaw });
 
-// AK-47: strong vertical climb for ~9 shots, then left/right sweeps ("7"/inverted T)
+// AK-47: heavy 7.62×39mm climb to ~13.6° over ~10 rounds, then wide right/left T-sweeps (±4.5°) — demands real pull-down effort
 const AK47_PATTERN: RecoilPoint[] = [
-  P(0, 0), P(0.56, -0.04), P(1.28, 0.06), P(2.18, -0.12), P(3.16, -0.26), P(4.18, -0.42), P(5.12, -0.64), P(5.92, -0.96),
-  P(6.48, -1.42), P(6.78, -1.96), P(6.92, -2.28), P(7.0, -2.04), P(7.06, -1.28), P(7.12, -0.34), P(7.18, 0.68), P(7.22, 1.62),
-  P(7.26, 2.34), P(7.28, 2.66), P(7.3, 2.42), P(7.32, 1.84), P(7.34, 0.96), P(7.36, 0.02), P(7.38, -0.94), P(7.4, -1.78),
-  P(7.42, -2.28), P(7.44, -2.14), P(7.46, -1.42), P(7.48, -0.44), P(7.5, 0.58), P(7.52, 1.38),
+  P(0, 0), P(1.05, -0.08), P(2.42, 0.12), P(4.10, -0.24), P(5.92, -0.52), P(7.80, -0.84), P(9.52, -1.28), P(10.98, -1.88),
+  P(12.02, -2.74), P(12.68, -3.72), P(13.02, -4.32), P(13.20, -3.88), P(13.32, -2.44), P(13.42, -0.64), P(13.50, 1.32), P(13.56, 3.10),
+  P(13.62, 4.42), P(13.66, 4.96), P(13.70, 4.52), P(13.74, 3.42), P(13.76, 1.78), P(13.78, 0.04), P(13.80, -1.76), P(13.82, -3.32),
+  P(13.84, -4.26), P(13.86, -3.98), P(13.88, -2.64), P(13.90, -0.82), P(13.92, 1.08), P(13.94, 2.56),
 ];
 
-// M4A1: gentler climb, tighter sweeps
+// M4A1: 5.56×45mm controlled climb to ~10.5° with tighter ±3.4° horizontal sweeps
 const M4A1_PATTERN: RecoilPoint[] = [
-  P(0, 0), P(0.42, 0.02), P(0.96, -0.05), P(1.62, 0.08), P(2.34, -0.12), P(3.06, -0.28), P(3.74, -0.52), P(4.3, -0.82),
-  P(4.72, -1.16), P(5.02, -1.42), P(5.2, -1.3), P(5.32, -0.86), P(5.38, -0.24), P(5.42, 0.48), P(5.46, 1.18), P(5.48, 1.72),
-  P(5.52, 1.98), P(5.54, 1.85), P(5.58, 1.38), P(5.62, 0.72), P(5.64, 0.04), P(5.66, -0.62), P(5.68, -1.24), P(5.7, -1.62),
-  P(5.72, -1.52), P(5.74, -1.04), P(5.76, -0.36), P(5.78, 0.42), P(5.8, 1.06), P(5.82, 1.32),
+  P(0, 0), P(0.78, 0.04), P(1.78, -0.10), P(3.00, 0.15), P(4.32, -0.22), P(5.64, -0.52), P(6.88, -0.96), P(7.92, -1.52),
+  P(8.68, -2.14), P(9.22, -2.62), P(9.56, -2.40), P(9.78, -1.58), P(9.90, -0.44), P(9.98, 0.88), P(10.06, 2.16), P(10.12, 3.14),
+  P(10.18, 3.62), P(10.22, 3.38), P(10.28, 2.52), P(10.34, 1.32), P(10.38, 0.08), P(10.42, -1.14), P(10.46, -2.26), P(10.50, -2.96),
+  P(10.54, -2.78), P(10.56, -1.90), P(10.58, -0.66), P(10.60, 0.76), P(10.62, 1.94), P(10.64, 2.42),
 ];
 
-// MP5-SD: low climb, slight right drift then wobble — forgiving
+// MP5-SD: 9×19mm submachine climb to ~7.1° with ±1.6° wobble — mobile but still requires pull-down
 const MP5_PATTERN: RecoilPoint[] = [
-  P(0, 0), P(0.3, 0.0), P(0.66, -0.04), P(1.06, -0.1), P(1.48, -0.18), P(1.9, -0.3), P(2.28, -0.44), P(2.6, -0.6),
-  P(2.86, -0.74), P(3.06, -0.8), P(3.2, -0.7), P(3.3, -0.44), P(3.38, -0.1), P(3.44, 0.26), P(3.5, 0.58), P(3.54, 0.8),
-  P(3.58, 0.86), P(3.62, 0.7), P(3.66, 0.4), P(3.7, 0.04), P(3.72, -0.32), P(3.74, -0.6), P(3.76, -0.74), P(3.78, -0.66),
-  P(3.8, -0.4), P(3.82, -0.06), P(3.84, 0.28), P(3.86, 0.54), P(3.88, 0.66), P(3.9, 0.56),
+  P(0, 0), P(0.55, 0.0), P(1.22, -0.08), P(1.96, -0.18), P(2.74, -0.34), P(3.52, -0.56), P(4.22, -0.82), P(4.82, -1.12),
+  P(5.30, -1.38), P(5.66, -1.48), P(5.92, -1.30), P(6.10, -0.82), P(6.24, -0.18), P(6.36, 0.48), P(6.48, 1.08), P(6.56, 1.48),
+  P(6.64, 1.60), P(6.70, 1.30), P(6.78, 0.74), P(6.84, 0.08), P(6.88, -0.60), P(6.92, -1.12), P(6.96, -1.38), P(7.00, -1.22),
+  P(7.04, -0.74), P(7.08, -0.12), P(7.12, 0.52), P(7.16, 1.00), P(7.20, 1.22), P(7.24, 1.04),
 ];
 
-const DEAGLE_PATTERN: RecoilPoint[] = [P(0, 0), P(2.6, 0.2), P(4.9, -0.3), P(6.7, 0.4), P(8.0, -0.2), P(8.9, 0.5), P(9.5, 0.1)];
+// Desert Eagle: violent .50 AE muzzle flip — rewards paced 1-taps, punishes panic spam
+const DEAGLE_PATTERN: RecoilPoint[] = [P(0, 0), P(4.6, 0.35), P(8.6, -0.55), P(11.6, 0.75), P(13.6, -0.45), P(14.8, 0.85), P(15.5, 0.2)];
 const USP_PATTERN: RecoilPoint[] = [
-  P(0, 0), P(0.9, 0.05), P(1.8, -0.08), P(2.6, 0.1), P(3.3, -0.12), P(3.9, 0.15), P(4.4, -0.1), P(4.8, 0.12),
-  P(5.1, -0.08), P(5.35, 0.1), P(5.55, -0.06), P(5.7, 0.08),
+  P(0, 0), P(1.45, 0.08), P(2.90, -0.14), P(4.20, 0.18), P(5.35, -0.22), P(6.30, 0.26), P(7.10, -0.18), P(7.75, 0.22),
+  P(8.25, -0.15), P(8.65, 0.18), P(8.95, -0.12), P(9.20, 0.14),
 ];
 const GLOCK_PATTERN: RecoilPoint[] = [
-  P(0, 0), P(0.7, -0.05), P(1.45, 0.08), P(2.15, -0.1), P(2.8, 0.14), P(3.35, -0.12), P(3.8, 0.16), P(4.15, -0.1),
-  P(4.45, 0.12), P(4.7, -0.08), P(4.9, 0.1), P(5.05, -0.06), P(5.2, 0.08), P(5.3, -0.05), P(5.4, 0.06), P(5.48, -0.04),
-  P(5.55, 0.05), P(5.6, -0.03), P(5.65, 0.04), P(5.7, 0),
+  P(0, 0), P(1.15, -0.08), P(2.38, 0.14), P(3.52, -0.18), P(4.58, 0.24), P(5.48, -0.20), P(6.22, 0.28), P(6.82, -0.18),
+  P(7.32, 0.22), P(7.72, -0.15), P(8.05, 0.18), P(8.30, -0.12), P(8.52, 0.15), P(8.68, -0.10), P(8.82, 0.12), P(8.94, -0.08),
+  P(9.04, 0.10), P(9.12, -0.06), P(9.18, 0.08), P(9.24, 0),
 ];
-const AWM_PATTERN: RecoilPoint[] = [P(0, 0), P(3.4, 0)];
+const AWM_PATTERN: RecoilPoint[] = [P(0, 0), P(6.2, 0.25)];
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
   ak47: {
     id: 'ak47', name: 'AK-47', slot: 'primary', pickable: true, automatic: true,
     rpm: 600, magSize: 30, reserveAmmo: 90, reloadTime: 2.43, drawTime: 1.0,
     damage: 36, armorPenetration: 0.775, rangeModifier: 0.98, penetrationPower: 2.0, maxRange: 200,
-    moveSpeedUnits: 215, shotSlowdown: 0.12, shotStamina: 9.5,
-    spread: { stand: 0.06, crouch: 0.045, move: 4.6, air: 9.0, perShot: 0.35, recoverTime: 0.38 },
-    recoil: { pattern: AK47_PATTERN, viewKick: 0.45, resetTime: 0.45 },
+    moveSpeedUnits: 215, shotSlowdown: 0.065, shotStamina: 8.2,
+    spread: { stand: 0.07, crouch: 0.048, move: 6.8, air: 10.5, perShot: 0.48, recoverTime: 0.44 },
+    recoil: { pattern: AK47_PATTERN, viewKick: 0.64, resetTime: 0.56 },
     tracerEvery: 1,
   },
   m4a1: {
     id: 'm4a1', name: 'M4A1', slot: 'primary', pickable: true, automatic: true,
     rpm: 666, magSize: 30, reserveAmmo: 90, reloadTime: 3.07, drawTime: 1.0,
     damage: 33, armorPenetration: 0.70, rangeModifier: 0.97, penetrationPower: 2.0, maxRange: 200,
-    moveSpeedUnits: 225, shotSlowdown: 0.10, shotStamina: 8.2,
-    spread: { stand: 0.05, crouch: 0.035, move: 4.0, air: 8.5, perShot: 0.3, recoverTime: 0.34 },
-    recoil: { pattern: M4A1_PATTERN, viewKick: 0.45, resetTime: 0.42 },
+    moveSpeedUnits: 225, shotSlowdown: 0.055, shotStamina: 7.2,
+    spread: { stand: 0.055, crouch: 0.038, move: 5.8, air: 9.8, perShot: 0.40, recoverTime: 0.39 },
+    recoil: { pattern: M4A1_PATTERN, viewKick: 0.62, resetTime: 0.50 },
     tracerEvery: 1,
   },
   awm: {
     id: 'awm', name: 'AWM', slot: 'primary', pickable: true, automatic: false,
     rpm: 41, magSize: 5, reserveAmmo: 30, reloadTime: 3.67, drawTime: 1.25,
     damage: 115, armorPenetration: 0.975, rangeModifier: 0.99, penetrationPower: 2.5, maxRange: 300,
-    moveSpeedUnits: 200, scopedMoveSpeedUnits: 100, shotSlowdown: 0.32, shotStamina: 34.0,
-    spread: { stand: 0.0, crouch: 0.0, move: 7.5, air: 14, perShot: 0, recoverTime: 0.2, unscoped: 5.5 },
-    recoil: { pattern: AWM_PATTERN, viewKick: 0.6, resetTime: 1.2 },
+    moveSpeedUnits: 200, scopedMoveSpeedUnits: 100, shotSlowdown: 0.20, shotStamina: 24.0,
+    spread: { stand: 0.0, crouch: 0.0, move: 8.5, air: 15, perShot: 0, recoverTime: 0.28, unscoped: 6.2 },
+    recoil: { pattern: AWM_PATTERN, viewKick: 0.78, resetTime: 1.25 },
     scope: { fovs: [40, 12] },
     tracerEvery: 1,
   },
@@ -143,36 +144,36 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     id: 'deagle', name: 'Desert Eagle', slot: 'primary', pickable: true, automatic: false,
     rpm: 267, magSize: 7, reserveAmmo: 35, reloadTime: 2.2, drawTime: 0.9,
     damage: 53, armorPenetration: 0.932, rangeModifier: 0.85, penetrationPower: 2.0, maxRange: 150,
-    moveSpeedUnits: 230, shotSlowdown: 0.20, shotStamina: 18.0,
-    spread: { stand: 0.09, crouch: 0.07, move: 3.4, air: 8.0, perShot: 1.6, recoverTime: 0.55 },
-    recoil: { pattern: DEAGLE_PATTERN, viewKick: 0.55, resetTime: 0.6 },
+    moveSpeedUnits: 230, shotSlowdown: 0.11, shotStamina: 13.0,
+    spread: { stand: 0.09, crouch: 0.065, move: 4.8, air: 9.5, perShot: 2.35, recoverTime: 0.72 },
+    recoil: { pattern: DEAGLE_PATTERN, viewKick: 0.72, resetTime: 0.72 },
     tracerEvery: 1,
   },
   mp5sd: {
     id: 'mp5sd', name: 'MP5-SD', slot: 'primary', pickable: true, automatic: true,
     rpm: 750, magSize: 30, reserveAmmo: 120, reloadTime: 2.63, drawTime: 1.0,
     damage: 27, armorPenetration: 0.625, rangeModifier: 0.85, penetrationPower: 1.0, maxRange: 120,
-    moveSpeedUnits: 235, shotSlowdown: 0.06, shotStamina: 5.0,
-    spread: { stand: 0.12, crouch: 0.09, move: 2.2, air: 6.5, perShot: 0.22, recoverTime: 0.3 },
-    recoil: { pattern: MP5_PATTERN, viewKick: 0.42, resetTime: 0.36 },
+    moveSpeedUnits: 235, shotSlowdown: 0.032, shotStamina: 5.4,
+    spread: { stand: 0.13, crouch: 0.095, move: 2.9, air: 7.2, perShot: 0.28, recoverTime: 0.34 },
+    recoil: { pattern: MP5_PATTERN, viewKick: 0.58, resetTime: 0.44 },
     tracerEvery: 1,
   },
   usp: {
     id: 'usp', name: 'USP-S', slot: 'secondary', pickable: false, automatic: false,
     rpm: 352, magSize: 12, reserveAmmo: 24, reloadTime: 2.2, drawTime: 0.75,
     damage: 35, armorPenetration: 0.505, rangeModifier: 0.91, penetrationPower: 1.0, maxRange: 100,
-    moveSpeedUnits: 240, shotSlowdown: 0.08, shotStamina: 7.0,
-    spread: { stand: 0.07, crouch: 0.05, move: 2.4, air: 6.0, perShot: 0.55, recoverTime: 0.32 },
-    recoil: { pattern: USP_PATTERN, viewKick: 0.48, resetTime: 0.4 },
+    moveSpeedUnits: 240, shotSlowdown: 0.045, shotStamina: 5.5,
+    spread: { stand: 0.075, crouch: 0.05, move: 3.1, air: 6.8, perShot: 0.78, recoverTime: 0.38 },
+    recoil: { pattern: USP_PATTERN, viewKick: 0.60, resetTime: 0.46 },
     tracerEvery: 1,
   },
   glock: {
     id: 'glock', name: 'Glock-18', slot: 'secondary', pickable: false, automatic: false,
     rpm: 400, magSize: 20, reserveAmmo: 40, reloadTime: 2.27, drawTime: 0.75,
     damage: 30, armorPenetration: 0.47, rangeModifier: 0.85, penetrationPower: 1.0, maxRange: 100,
-    moveSpeedUnits: 240, shotSlowdown: 0.075, shotStamina: 6.5,
-    spread: { stand: 0.1, crouch: 0.08, move: 2.6, air: 6.0, perShot: 0.45, recoverTime: 0.3 },
-    recoil: { pattern: GLOCK_PATTERN, viewKick: 0.48, resetTime: 0.38 },
+    moveSpeedUnits: 240, shotSlowdown: 0.04, shotStamina: 5.0,
+    spread: { stand: 0.10, crouch: 0.08, move: 3.2, air: 6.8, perShot: 0.66, recoverTime: 0.35 },
+    recoil: { pattern: GLOCK_PATTERN, viewKick: 0.60, resetTime: 0.44 },
     tracerEvery: 1,
   },
   knife: {

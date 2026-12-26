@@ -190,7 +190,7 @@ export function playerMove(
       if (hasWish) airAccelerate(s, _wish, maxSpeed, dt);
     } else {
       applyFriction(s, dt);
-      if (hasWish) accelerate(s, _wish, maxSpeed, MOVE.accelerate * staminaScale, dt);
+      if (hasWish) accelerate(s, _wish, maxSpeed, MOVE.accelerate * (0.52 + 0.48 * staminaScale), dt);
       s.vy = 0;
     }
   } else {
