@@ -143,4 +143,38 @@ describe('MatchSim & BotBrain', () => {
     expect(sim.score.score).toEqual([1, 0]);
     expect(sim.phase).toBe('round_end');
   });
+
+  it('shooting while running reduces movement speed with caliber weight and recovers when ceasing fire', () => {
+    const { map, world } = testWorld();
+    const sim = new MatchSim({ mode: 'training', map, world });
+    const p = sim.addPlayer({ name: 'Runner', team: 0, primary: 'ak47', trainingSpawn: { x: 0, y: 0, z: 30, yaw: 0 } });
+    const cmds = new Map<number, UserCmd>();
+
+    // Sprint forward for 1.2 s (past 1.0 s AK-47 draw time) to reach full 215 u/s run speed
+    let tick = 0;
+    for (let i = 0; i < 160; i++) {
+      cmds.set(p.id, { tick: ++tick, buttons: Buttons.Forward, yaw: 0, pitch: 0, weaponSlot: 0 });
+      sim.step(cmds);
+    }
+    const sprintSpeed = Math.hypot(p.move.vx, p.move.vz) * 39.37;
+    expect(sprintSpeed).toBeGreaterThan(208);
+
+    // Hold trigger while running for 0.65 s (~7 AK-47 shots) -> speed drops noticeably
+    for (let i = 0; i < 84; i++) {
+      cmds.set(p.id, { tick: ++tick, buttons: Buttons.Forward | Buttons.Attack, yaw: 0, pitch: 0, weaponSlot: 0 });
+      sim.step(cmds);
+    }
+    const firingSpeed = Math.hypot(p.move.vx, p.move.vz) * 39.37;
+    expect(firingSpeed).toBeLessThan(sprintSpeed * 0.85);
+    expect(p.move.stamina).toBeGreaterThan(15);
+
+    // Release trigger while continuing to run for 0.8 s -> recovers to full 215 u/s sprint
+    for (let i = 0; i < 104; i++) {
+      cmds.set(p.id, { tick: ++tick, buttons: Buttons.Forward, yaw: 0, pitch: 0, weaponSlot: 0 });
+      sim.step(cmds);
+    }
+    const recoveredSpeed = Math.hypot(p.move.vx, p.move.vz) * 39.37;
+    expect(p.move.stamina).toBe(0);
+    expect(recoveredSpeed).toBeGreaterThan(208);
+  });
 });

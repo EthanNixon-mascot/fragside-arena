@@ -10,6 +10,7 @@ import { hashSeed } from '../math/rng';
 import { Buttons, createMoveState, eyeHeight, MOVE, playerMove, type MoveEvents, type PlayerMoveState, type UserCmd } from '../movement/PlayerMove';
 import {
   advanceRecoil,
+  applyShotSlowdown,
   createWeaponRuntime,
   currentInaccuracy,
   currentRecoil,
@@ -472,6 +473,7 @@ export class MatchSim {
           rt.ammo = 1;
           this.fireMelee(p, def.damage);
         } else {
+          applyShotSlowdown(p.move, def);
           this.fireBullet(p, wId);
           if (def.scope && !def.automatic) {
             rt.scopeLevel = 0; // AWM bolt cycle unscopes

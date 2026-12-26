@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  applyShotSlowdown,
   Buttons,
   createMoveState,
   createWeaponRuntime,
@@ -143,13 +144,19 @@ export class GameSession {
   private statusLabel = '';
   private pendingSlotReq = 0;
 
-  // Weighted camera springs (landing knee-bend dip, jump kick, aim recoil punch, strafe roll)
+  // Weighted camera springs (landing knee-bend dip, jump kick, aim recoil punch, concussive shot kick, strafe roll)
   private landDip = 0;
   private landDipVel = 0;
   private jumpKick = 0;
   private punchPitchDeg = 0;
   private punchYawDeg = 0;
+  private shotPitchImpulseDeg = 0;
+  private shotPitchVel = 0;
+  private shotRollImpulse = 0;
+  private shotFovKick = 0;
   private strafeRoll = 0;
+  private onlinePredNextFireAt = 0;
+  private onlinePredLatched = false;
   private currentPrimary: WeaponId;
 
   onDisconnect: ((reason: string) => void) | null = null;
@@ -301,15 +308,30 @@ export class GameSession {
       this.acc -= TICK_DT;
     }
 
-    // 4. Integrate weighted landing spring, jump kick, strafe roll, and recoil aim punch
-    const landAcc = -210 * this.landDip - 26 * this.landDipVel;
-    this.landDipVel += landAcc * clampedDt;
-    this.landDip += this.landDipVel * clampedDt;
+    // 4. Integrate weighted landing spring, jump kick, strafe roll, recoil aim punch, and concussive shot kick
+    // Sub-step stiff springs at <= 1/240 s so behavior is identical at 500 FPS and completely stable during frame hitches.
+    const springSteps = Math.max(1, Math.ceil(clampedDt * 240));
+    const sh = clampedDt / springSteps;
+    for (let i = 0; i < springSteps; i++) {
+      this.landDipVel += (-210 * this.landDip - 26 * this.landDipVel) * sh;
+      this.landDip += this.landDipVel * sh;
+      this.shotPitchVel += (-420 * this.shotPitchImpulseDeg - 34 * this.shotPitchVel) * sh;
+      this.shotPitchImpulseDeg = Math.max(
+        -0.6,
+        Math.min(2.6, this.shotPitchImpulseDeg + this.shotPitchVel * sh),
+      );
+    }
     if (Math.abs(this.landDip) < 1e-4 && Math.abs(this.landDipVel) < 1e-3) {
       this.landDip = 0;
       this.landDipVel = 0;
     }
+    if (Math.abs(this.shotPitchImpulseDeg) < 1e-4 && Math.abs(this.shotPitchVel) < 1e-3) {
+      this.shotPitchImpulseDeg = 0;
+      this.shotPitchVel = 0;
+    }
     this.jumpKick *= Math.exp(-15 * clampedDt);
+    this.shotRollImpulse *= Math.exp(-24 * clampedDt);
+    this.shotFovKick *= Math.exp(-20 * clampedDt);
 
     const sprayIdx = this.getSprayIndex();
     const rec = samplePattern(wDef, sprayIdx);
@@ -324,12 +346,13 @@ export class GameSession {
     const targetRoll = -Math.max(-1, Math.min(1, latSpeed / 6)) * 0.011;
     this.strafeRoll += (targetRoll - this.strafeRoll) * (1 - Math.exp(-14 * clampedDt));
 
-    // Smooth camera FOV (for AWM scope transitions)
-    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-      this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-24 * clampedDt));
+    // Smooth camera FOV + concussive micro-FOV compression kick on shot
+    const desiredFov = Math.max(10, targetFov - this.shotFovKick);
+    if (Math.abs(this.camera.fov - desiredFov) > 0.02) {
+      this.camera.fov += (desiredFov - this.camera.fov) * (1 - Math.exp(-26 * clampedDt));
       this.camera.updateProjectionMatrix();
-    } else if (this.camera.fov !== targetFov) {
-      this.camera.fov = targetFov;
+    } else if (this.camera.fov !== desiredFov) {
+      this.camera.fov = desiredFov;
       this.camera.updateProjectionMatrix();
     }
 
@@ -338,12 +361,13 @@ export class GameSession {
     const interpEye = this.prevEye + (this.curEye - this.prevEye) * alpha;
     this.camera.position.y += interpEye + this.landDip;
 
+    const totalPitchPunchRad = (this.punchPitchDeg + this.shotPitchImpulseDeg) * DEG2RAD;
     const finalPitch = Math.max(
       -MAX_PITCH,
-      Math.min(MAX_PITCH, this.pitch + this.punchPitchDeg * DEG2RAD + this.jumpKick + this.landDip * 0.16),
+      Math.min(MAX_PITCH, this.pitch + totalPitchPunchRad + this.jumpKick + this.landDip * 0.16),
     );
     const finalYaw = this.yaw + this.punchYawDeg * DEG2RAD;
-    this.camera.rotation.set(finalPitch, finalYaw, this.strafeRoll, 'YXZ');
+    this.camera.rotation.set(finalPitch, finalYaw, this.strafeRoll + this.shotRollImpulse, 'YXZ');
 
     // 5. Update 3D operators, viewmodel, tracers/impacts, and HUD
     this.updateActors(clampedDt);
@@ -430,6 +454,25 @@ export class GameSession {
     const ev = playerMove(this.state, cmd, this.world, TICK_DT, { maxSpeedUnits, frozen });
     if (this.onlineAlive) this.applyMoveEvents(ev);
 
+    // Client-side prediction of firing speed loss so shooting online feels weighted immediately
+    const atkDown = (buttons & Buttons.Attack) !== 0;
+    if (!atkDown) {
+      this.onlinePredLatched = false;
+    } else if (
+      !frozen &&
+      wDef.slot !== 'melee' &&
+      !this.onlineReloading &&
+      this.onlineAmmo > 0 &&
+      (wDef.automatic || !this.onlinePredLatched)
+    ) {
+      const simNow = this.tick * TICK_DT;
+      if (simNow >= this.onlinePredNextFireAt) {
+        applyShotSlowdown(this.state, wDef);
+        this.onlinePredLatched = true;
+        this.onlinePredNextFireAt = simNow + 60 / wDef.rpm;
+      }
+    }
+
     this.cur.set(this.state.x, this.state.y, this.state.z);
     this.curEye = eyeHeight(this.state);
 
@@ -465,10 +508,18 @@ export class GameSession {
     for (const ev of events) {
       if (ev.type === 'shot') {
         const isMe = ev.shooterId === this.myId;
+        const heavy = ev.weaponId === 'awm' || ev.weaponId === 'deagle';
+        const suppressed = ev.weaponId === 'mp5sd' || ev.weaponId === 'usp';
         if (isMe) {
           this.viewmodel.onFire(ev.weaponId);
           this.viewmodel.getWorldMuzzle(this.camera, _muzzle);
           this.sfx.playShot(ev.weaponId, 0);
+          if (ev.weaponId !== 'knife') {
+            const cal = ev.weaponId === 'awm' ? 2.4 : ev.weaponId === 'deagle' ? 1.65 : ev.weaponId === 'ak47' ? 1.2 : 0.9;
+            this.shotPitchVel += 12.5 * cal;
+            this.shotRollImpulse = (Math.random() < 0.5 ? -1 : 1) * 0.0055 * cal;
+            this.shotFovKick = Math.min(2.2, this.shotFovKick + 0.68 * cal);
+          }
         } else {
           const op = this.localOperators.get(ev.shooterId) ?? this.remotes.get(ev.shooterId)?.operator;
           if (op) op.getWorldMuzzle(_muzzle);
@@ -479,7 +530,8 @@ export class GameSession {
 
         _end.set(ev.end[0], ev.end[1], ev.end[2]);
         if (ev.weaponId !== 'knife') {
-          this.fx.spawnTracer(_muzzle, _end, ev.weaponId === 'awm' || ev.weaponId === 'deagle');
+          this.fx.spawnTracer(_muzzle, _end, heavy);
+          this.fx.flashMuzzleLight(_muzzle, suppressed, heavy);
         }
         if (ev.impacts.length > 0) {
           this.fx.spawnImpacts(ev.impacts);
@@ -768,7 +820,7 @@ export class GameSession {
   private buildHudState(wDef: (typeof WEAPONS)[WeaponId], rec: { pitch: number; yaw: number }): HudFrameState {
     // Exact screen projection of the next bullet's recoil offset relative to camera center
     const focalPx = (innerHeight * 0.5) / Math.tan((this.camera.fov * DEG2RAD) * 0.5);
-    const remPitchDeg = rec.pitch - this.punchPitchDeg;
+    const remPitchDeg = rec.pitch - (this.punchPitchDeg + this.shotPitchImpulseDeg);
     const remYawDeg = rec.yaw - this.punchYawDeg;
     const recoilOffsetPx = {
       x: -Math.tan(remYawDeg * DEG2RAD) * focalPx,

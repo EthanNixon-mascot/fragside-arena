@@ -54,10 +54,12 @@ export class CombatFX {
   private readonly entryDecalMat: THREE.MeshBasicMaterial;
   private readonly exitDecalMat: THREE.MeshBasicMaterial;
   private readonly particleMats = new Map<number, THREE.MeshBasicMaterial>();
+  private readonly muzzleLight = new THREE.PointLight(0xffb55a, 0, 8.5, 2);
 
   constructor(scene: THREE.Scene) {
     this.root.name = 'combat-fx';
     scene.add(this.root);
+    this.root.add(this.muzzleLight);
     this.entryDecalMat = new THREE.MeshBasicMaterial({
       map: bulletHoleTexture('#141619', 'rgba(200,200,200,0.45)'),
       transparent: true,
@@ -72,6 +74,11 @@ export class CombatFX {
       polygonOffset: true,
       polygonOffsetFactor: -2,
     });
+  }
+
+  flashMuzzleLight(pos: THREE.Vector3, suppressed: boolean, heavy: boolean): void {
+    this.muzzleLight.position.copy(pos);
+    this.muzzleLight.intensity = suppressed ? 1.1 : heavy ? 7.5 : 4.8;
   }
 
   clearDecals(): void {
@@ -137,6 +144,11 @@ export class CombatFX {
   }
 
   update(dt: number): void {
+    if (this.muzzleLight.intensity > 0.01) {
+      this.muzzleLight.intensity *= Math.exp(-38 * dt);
+      if (this.muzzleLight.intensity < 0.05) this.muzzleLight.intensity = 0;
+    }
+
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const t = this.tracers[i];
       t.age += dt;
