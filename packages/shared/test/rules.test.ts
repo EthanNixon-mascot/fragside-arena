@@ -97,11 +97,57 @@ describe('match rules (MR12 + MR3 overtime, never a draw)', () => {
 describe('protocol', () => {
   it('round-trips every message type', () => {
     const msgs: AnyMsg[] = [
-      { type: MsgType.Hello, protocol: 1, name: 'Ethan ★', room: 'sandbox' },
+      { type: MsgType.Hello, protocol: 2, name: 'Ethan ★', room: 'duel' },
       { type: MsgType.Input, ackTick: 1234, cmds: [{ tick: 10, buttons: 0b1011, yaw: 1.25, pitch: -0.5, weaponSlot: 2 }] },
       { type: MsgType.Ping, clientTime: 123456.789 },
+      { type: MsgType.WeaponPick, weaponId: 'awm' },
       { type: MsgType.Welcome, playerId: 3, tickRate: 128, serverTick: 99, mapId: 'fs_duel_graybox', roomId: 'r1' },
-      { type: MsgType.Snapshot, tick: 77, players: [{ id: 3, x: 1.5, y: 0, z: -2.25, vx: 1, vy: 0, vz: 0, yaw: 0.5, pitch: 0.25, flags: 1, duck: 128, hp: 100, lastCmdTick: 70 }] },
+      {
+        type: MsgType.Snapshot,
+        tick: 77,
+        match: { phase: 'live', round: 3, overtime: 0, score: [2, 0], team0Side: 0, timeLeftSec: 42.5 },
+        players: [{
+          id: 3, name: 'Ethan', team: 0,
+          x: 1.5, y: 0, z: -2.25, vx: 1, vy: 0, vz: 0, yaw: 0.5, pitch: 0.25,
+          flags: 5, duck: 128, stamina: 45, hp: 100,
+          weaponId: 'ak47', activeSlot: 1, primaryId: 'ak47', secondaryId: 'usp',
+          ammo: 28, reserve: 90, scopeLevel: 0, sprayIndex: 2.5,
+          kills: 2, deaths: 0, lastCmdTick: 70,
+        }],
+      },
+      {
+        type: MsgType.Events,
+        events: [
+          {
+            type: 'shot',
+            tick: 77,
+            shooterId: 3,
+            weaponId: 'ak47',
+            origin: [0, 1.5, 4],
+            end: [0, 1.5, -4],
+            impacts: [{ point: [0, 1.5, 0], normal: [0, 0, 1], material: 2, kind: 'entry' }],
+            hit: { targetId: 4, group: 0, damage: 100, wallsPenetrated: 1, killed: true },
+          },
+          {
+            type: 'kill',
+            tick: 77,
+            attackerId: 3,
+            attackerName: 'Ethan',
+            victimId: 4,
+            victimName: 'Bot',
+            weaponId: 'ak47',
+            headshot: true,
+            penetrated: 1,
+          },
+          {
+            type: 'banner',
+            tick: 77,
+            title: 'ROUND WON',
+            subtitle: 'Elimination',
+            winnerTeam: 0,
+          },
+        ],
+      },
       { type: MsgType.Pong, clientTime: 1.5, serverTime: 2.5, serverTick: 300 },
       { type: MsgType.Error, code: 2, message: 'room full' },
     ];

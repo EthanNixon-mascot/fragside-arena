@@ -2,8 +2,8 @@
  * Weapon definitions — CS:GO-calibrated starting values. All of these are tunable live from the
  * admin panel (Phase 6); this file is the versioned default set.
  */
-export type WeaponId = 'ak47' | 'm4a1' | 'awm' | 'deagle' | 'usp' | 'glock' | 'mp5sd';
-export type WeaponSlot = 'primary' | 'secondary';
+export type WeaponId = 'ak47' | 'm4a1' | 'awm' | 'deagle' | 'usp' | 'glock' | 'mp5sd' | 'knife';
+export type WeaponSlot = 'primary' | 'secondary' | 'melee';
 
 export interface RecoilPoint {
   /** Cumulative upward kick in degrees. */
@@ -113,8 +113,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 36, armorPenetration: 0.775, rangeModifier: 0.98, penetrationPower: 2.0, maxRange: 200,
     moveSpeedUnits: 215,
     spread: { stand: 0.06, crouch: 0.045, move: 4.6, air: 9.0, perShot: 0.35, recoverTime: 0.38 },
-    recoil: { pattern: AK47_PATTERN, viewKick: 0.5, resetTime: 0.45 },
-    tracerEvery: 3,
+    recoil: { pattern: AK47_PATTERN, viewKick: 0.45, resetTime: 0.45 },
+    tracerEvery: 1,
   },
   m4a1: {
     id: 'm4a1', name: 'M4A1', slot: 'primary', pickable: true, automatic: true,
@@ -122,8 +122,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 33, armorPenetration: 0.70, rangeModifier: 0.97, penetrationPower: 2.0, maxRange: 200,
     moveSpeedUnits: 225,
     spread: { stand: 0.05, crouch: 0.035, move: 4.0, air: 8.5, perShot: 0.3, recoverTime: 0.34 },
-    recoil: { pattern: M4A1_PATTERN, viewKick: 0.5, resetTime: 0.42 },
-    tracerEvery: 3,
+    recoil: { pattern: M4A1_PATTERN, viewKick: 0.45, resetTime: 0.42 },
+    tracerEvery: 1,
   },
   awm: {
     id: 'awm', name: 'AWM', slot: 'primary', pickable: true, automatic: false,
@@ -132,7 +132,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     moveSpeedUnits: 200, scopedMoveSpeedUnits: 100,
     spread: { stand: 0.0, crouch: 0.0, move: 7.5, air: 14, perShot: 0, recoverTime: 0.2, unscoped: 5.5 },
     recoil: { pattern: AWM_PATTERN, viewKick: 0.6, resetTime: 1.2 },
-    scope: { fovs: [40, 10] },
+    scope: { fovs: [40, 12] },
     tracerEvery: 1,
   },
   deagle: {
@@ -150,8 +150,8 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 27, armorPenetration: 0.625, rangeModifier: 0.85, penetrationPower: 1.0, maxRange: 120,
     moveSpeedUnits: 235,
     spread: { stand: 0.12, crouch: 0.09, move: 2.2, air: 6.5, perShot: 0.22, recoverTime: 0.3 },
-    recoil: { pattern: MP5_PATTERN, viewKick: 0.45, resetTime: 0.36 },
-    tracerEvery: 3,
+    recoil: { pattern: MP5_PATTERN, viewKick: 0.42, resetTime: 0.36 },
+    tracerEvery: 1,
   },
   usp: {
     id: 'usp', name: 'USP-S', slot: 'secondary', pickable: false, automatic: false,
@@ -159,7 +159,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 35, armorPenetration: 0.505, rangeModifier: 0.91, penetrationPower: 1.0, maxRange: 100,
     moveSpeedUnits: 240,
     spread: { stand: 0.07, crouch: 0.05, move: 2.4, air: 6.0, perShot: 0.55, recoverTime: 0.32 },
-    recoil: { pattern: USP_PATTERN, viewKick: 0.5, resetTime: 0.4 },
+    recoil: { pattern: USP_PATTERN, viewKick: 0.48, resetTime: 0.4 },
     tracerEvery: 1,
   },
   glock: {
@@ -168,12 +168,25 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     damage: 30, armorPenetration: 0.47, rangeModifier: 0.85, penetrationPower: 1.0, maxRange: 100,
     moveSpeedUnits: 240,
     spread: { stand: 0.1, crouch: 0.08, move: 2.6, air: 6.0, perShot: 0.45, recoverTime: 0.3 },
-    recoil: { pattern: GLOCK_PATTERN, viewKick: 0.5, resetTime: 0.38 },
+    recoil: { pattern: GLOCK_PATTERN, viewKick: 0.48, resetTime: 0.38 },
     tracerEvery: 1,
+  },
+  knife: {
+    id: 'knife', name: 'Combat Knife', slot: 'melee', pickable: false, automatic: true,
+    rpm: 135, magSize: 1, reserveAmmo: 0, reloadTime: 0, drawTime: 0.45,
+    damage: 55, armorPenetration: 0.85, rangeModifier: 1.0, penetrationPower: 0, maxRange: 1.85,
+    moveSpeedUnits: 250,
+    spread: { stand: 0, crouch: 0, move: 0, air: 0, perShot: 0, recoverTime: 0.1 },
+    recoil: { pattern: [P(0, 0)], viewKick: 0, resetTime: 0.2 },
+    tracerEvery: 0,
   },
 };
 
-export const PICKABLE_WEAPONS: WeaponId[] = (Object.keys(WEAPONS) as WeaponId[]).filter((id) => WEAPONS[id].pickable);
+export const WEAPON_IDS: WeaponId[] = ['ak47', 'm4a1', 'awm', 'deagle', 'mp5sd', 'usp', 'glock', 'knife'];
+export const weaponToIndex = (id: WeaponId): number => Math.max(0, WEAPON_IDS.indexOf(id));
+export const indexToWeapon = (idx: number): WeaponId => WEAPON_IDS[idx] ?? 'ak47';
+
+export const PICKABLE_WEAPONS: WeaponId[] = WEAPON_IDS.filter((id) => WEAPONS[id].pickable);
 
 /** Sidearm by spawn side (side 0 = USP-S, side 1 = Glock-18). */
 export function sidearmFor(side: 0 | 1): WeaponId {

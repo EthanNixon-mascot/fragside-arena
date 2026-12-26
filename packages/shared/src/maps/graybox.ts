@@ -15,10 +15,11 @@ const WALL_H = 6;
 
 /** Elements defined for the +Z half; mirrored through the origin for the -Z half. */
 const halfElements: BoxSpec[] = [
-  // Spawn bunker: brick U-shape (25 cm — AWM/AK can't wallbang it, 2.5 power < 4.0 cost)
-  { c: [0, 1.1, 17.2], s: [5, 2.2, 0.25], m: M.Brick },
-  { c: [-2.4, 1.1, 18.6], s: [0.25, 2.2, 2.8], m: M.Brick },
-  { c: [2.4, 1.1, 18.6], s: [0.25, 2.2, 2.8], m: M.Brick },
+  // Spawn bunker: 25 cm brick front shield + cheek walls (blocks spawn wallbangs while leaving
+  // wide left/right W+A and W+D exits out of spawn)
+  { c: [0, 1.1, 17.2], s: [4.6, 2.2, 0.25], m: M.Brick },
+  { c: [-2.2, 1.1, 17.65], s: [0.25, 2.2, 1.1], m: M.Brick },
+  { c: [2.2, 1.1, 17.65], s: [0.25, 2.2, 1.1], m: M.Brick },
 
   // Side lanes: thin concrete half-walls (8 cm — rifles penetrate, pistols don't)
   { c: [-9.5, 0.55, 12], s: [4, 1.1, 0.08], m: M.Concrete },
@@ -28,9 +29,9 @@ const halfElements: BoxSpec[] = [
   { c: [-5.5, 1.75, 8], s: [1.2, 3.5, 1.2], m: M.Concrete },
   { c: [6.5, 1.75, 6.5], s: [1.2, 3.5, 1.2], m: M.Concrete },
 
-  // Drywall partition (10 cm) with a doorway gap in the middle, plus a glass window panel
+  // Drywall partition (10 cm) with a wide mid doorway + glass window panel
   { c: [-8.75, 1.5, 4], s: [8.5, 3, 0.1], m: M.Drywall },
-  { c: [-2.3, 1.5, 4], s: [1.4, 3, 0.1], m: M.Drywall },
+  { c: [-2.65, 1.5, 4], s: [0.7, 3, 0.1], m: M.Drywall },
   { c: [-3.8, 0.5, 4], s: [1.6, 1.0, 0.1], m: M.Drywall },
   { c: [-3.8, 2.6, 4], s: [1.6, 0.8, 0.1], m: M.Drywall },
   { c: [-3.8, 1.6, 4], s: [1.6, 1.2, 0.02], m: M.Glass },
@@ -56,7 +57,7 @@ function containerBoxes(cx: number, cz: number, yaw: number): BoxSpec[] {
   const t = 0.03;
   const w = 2.4;
   const h = 2.6;
-  const len = 6.0;
+  const len = 4.6;
   const cos = Math.cos(yaw);
   const sin = Math.sin(yaw);
   const at = (lx: number, lz: number): [number, number] => [cx + lx * cos + lz * sin, cz - lx * sin + lz * cos];

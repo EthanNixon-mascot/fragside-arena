@@ -15,7 +15,7 @@ export const DEG2RAD = Math.PI / 180;
 export const RAD2DEG = 180 / Math.PI;
 
 /** Bumped whenever the binary wire format changes incompatibly. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** How many past user commands each input packet repeats (loss resilience). */
 export const INPUT_REDUNDANCY = 3;

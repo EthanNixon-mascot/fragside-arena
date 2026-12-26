@@ -18,13 +18,14 @@ import {
 } from '@fragside/shared';
 import { Room } from '../src/rooms/Room';
 
-function harness(maxPlayers = 4) {
+function harness(maxPlayers = 4, botFill = false) {
   const inbox = new Map<number, AnyMsg[]>();
   const kicked = new Map<number, string>();
   const room = new Room({
     roomId: 'test',
     maxPlayers,
     maxQueuedCmds: 32,
+    botFill,
     send: (sid, data) => {
       const list = inbox.get(sid) ?? [];
       list.push(decode(data));
@@ -42,9 +43,15 @@ function harness(maxPlayers = 4) {
 const cmd = (tick: number, buttons: number, yaw = 0): UserCmd => ({ tick, buttons, yaw, pitch: 0, weaponSlot: 0 });
 
 describe('Room', () => {
-  it('welcomes players and broadcasts snapshots containing everyone', () => {
-    const h = harness();
+  it('welcomes players, fills solo rooms with a bot, and swaps bot out when a second human joins', () => {
+    const h = harness(4, true);
     h.room.onMessage(1, encode(helloFor('alice')));
+    h.room.step();
+    const soloSnap = h.last(1, MsgType.Snapshot)!;
+    expect(soloSnap.players).toHaveLength(2);
+    expect(soloSnap.players.some((p) => (p.flags & 8) !== 0)).toBe(true); // isBot flag
+
+    // Second human joins -> bot is removed and human 1v1 restarts cleanly
     h.room.onMessage(2, encode(helloFor('bob')));
     const w1 = h.last(1, MsgType.Welcome)!;
     const w2 = h.last(2, MsgType.Welcome)!;
@@ -54,12 +61,17 @@ describe('Room', () => {
     const s1 = h.last(1, MsgType.Snapshot)!;
     const s2 = h.last(2, MsgType.Snapshot)!;
     expect(s1.players).toHaveLength(2);
+    expect(s1.players.every((p) => (p.flags & 8) === 0)).toBe(true);
     expect(s2.tick).toBe(s1.tick);
   });
 
   it('server movement matches a client-side replay of the same commands (prediction determinism)', () => {
     const h = harness();
     h.room.onMessage(1, encode(helloFor('alice')));
+    // Advance past 5 s freeze time into live round so movement is unlocked
+    h.room.sim.phase = 'live';
+    h.room.sim.phaseEndTime = 999;
+
     const me = h.last(1, MsgType.Welcome)!.playerId;
     const start = { ...h.room.players.get(me)!.move };
     const map = buildGrayboxMap();
@@ -73,7 +85,6 @@ describe('Room', () => {
       if (t === 120) b |= Buttons.Jump;
       cmds.push(cmd(t, b, start.yaw + t * 0.002));
     }
-    // Send with 3x redundancy like the real client: every packet carries the last 3 commands.
     for (let i = 0; i < cmds.length; i++) {
       h.room.onMessage(1, encode({ type: MsgType.Input, ackTick: 0, cmds: cmds.slice(Math.max(0, i - 2), i + 1) }));
       h.room.step();
@@ -82,34 +93,42 @@ describe('Room', () => {
     const snap = h.last(1, MsgType.Snapshot) as SnapshotMsg;
     const sp = snap.players.find((p) => p.id === me)!;
     expect(sp.lastCmdTick).toBe(300);
-    // f32 wire precision only.
     expect(sp.x).toBeCloseTo(client.x, 4);
     expect(sp.y).toBeCloseTo(client.y, 4);
     expect(sp.z).toBeCloseTo(client.z, 4);
-    // And the player actually moved.
     expect(Math.hypot(sp.x - start.x, sp.z - start.z)).toBeGreaterThan(1);
+  });
+
+  it('supports weapon picks during freeze time', () => {
+    const h = harness();
+    h.room.onMessage(1, encode(helloFor('alice')));
+    h.room.onMessage(1, encode({ type: MsgType.WeaponPick, weaponId: 'awm' }));
+    h.room.step();
+    const snap = h.last(1, MsgType.Snapshot)!;
+    expect(snap.players[0].weaponId).toBe('awm');
+    expect(snap.players[0].ammo).toBe(WEAPONS.awm.magSize);
   });
 
   it('drops redundant and banked commands', () => {
     const h = harness();
     h.room.onMessage(1, encode(helloFor('alice')));
-    const p = [...h.room.players.values()][0];
+    const sess = h.room.sessionOf(1)!;
     h.room.onMessage(1, encode({ type: MsgType.Input, ackTick: 0, cmds: [cmd(1, 0), cmd(2, 0), cmd(3, 0)] }));
     h.room.onMessage(1, encode({ type: MsgType.Input, ackTick: 0, cmds: [cmd(2, 0), cmd(3, 0), cmd(4, 0)] }));
-    expect(p.queue.map((c) => c.tick)).toEqual([1, 2, 3, 4]);
+    expect(sess.queue.map((c) => c.tick)).toEqual([1, 2, 3, 4]);
     const burst: UserCmd[] = [];
     for (let t = 5; t < 5 + 200; t++) burst.push(cmd(t, 0));
     for (let i = 0; i < burst.length; i += 50) h.room.onMessage(1, encode({ type: MsgType.Input, ackTick: 0, cmds: burst.slice(i, i + 50) }));
-    expect(p.queue.length).toBeLessThanOrEqual(32);
+    expect(sess.queue.length).toBeLessThanOrEqual(32);
   });
 
   it('rejects NaN view angles and clamps pitch', () => {
     const h = harness();
     h.room.onMessage(1, encode(helloFor('alice')));
-    const p = [...h.room.players.values()][0];
+    const sess = h.room.sessionOf(1)!;
     h.room.onMessage(1, encode({ type: MsgType.Input, ackTick: 0, cmds: [{ ...cmd(1, 0), yaw: NaN }, { ...cmd(2, 0), pitch: 9 }] }));
-    expect(p.queue.map((c) => c.tick)).toEqual([2]);
-    expect(p.queue[0].pitch).toBeCloseTo(1.55);
+    expect(sess.queue.map((c) => c.tick)).toEqual([2]);
+    expect(sess.queue[0].pitch).toBeCloseTo(1.55);
   });
 
   it('kicks on protocol mismatch, full room, and malformed packets', () => {

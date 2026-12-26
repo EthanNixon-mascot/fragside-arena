@@ -47,6 +47,8 @@ export interface PlayerMoveState {
   jumpHeld: boolean;
   /** Distance accumulator for footstep events. */
   stepDist: number;
+  /** CS-style jump/landing stamina (0..80): attenuates ground speed & acceleration after landing. */
+  stamina: number;
 }
 
 export interface MoveParams {
@@ -59,6 +61,8 @@ export interface MoveParams {
 export interface MoveEvents {
   jumped: boolean;
   landed: boolean;
+  /** Vertical impact speed (m/s) when `landed` is true; drives camera dip and landing sound. */
+  landSpeed: number;
   footstep: boolean;
 }
 
@@ -75,6 +79,12 @@ export const MOVE = {
   duckFraction: 0.34,
   /** CS:GO clamps horizontal speed to 1.1 × maxspeed when jumping (no bhop speed gain). */
   bhopCapFraction: 1.1,
+  /** CS:GO stamina parameters (sv_staminamax / recovery / jump / land) + immediate touchdown tag. */
+  staminaMax: 80,
+  staminaRecoveryRate: 60,
+  staminaJumpCost: 14,
+  staminaLandCost: 26,
+  landingSlowdown: 0.26,
   stepHeight: u2m(18),
   radius: u2m(16),
   standHeight: u2m(72),
@@ -89,7 +99,7 @@ export const MOVE = {
 } as const;
 
 export function createMoveState(x = 0, y = 0, z = 0, yaw = 0): PlayerMoveState {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, yaw, pitch: 0, grounded: true, ducked: false, duckAmount: 0, jumpHeld: false, stepDist: 0 };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, yaw, pitch: 0, grounded: true, ducked: false, duckAmount: 0, jumpHeld: false, stepDist: 0, stamina: 0 };
 }
 
 export function eyeHeight(s: PlayerMoveState): number {
@@ -121,9 +131,11 @@ export function playerMove(
   dt: number,
   params: MoveParams,
 ): MoveEvents {
-  const ev: MoveEvents = { jumped: false, landed: false, footstep: false };
+  const ev: MoveEvents = { jumped: false, landed: false, landSpeed: 0, footstep: false };
   s.yaw = cmd.yaw;
   s.pitch = cmd.pitch;
+
+  if (s.stamina > 0) s.stamina = Math.max(0, s.stamina - MOVE.staminaRecoveryRate * dt);
 
   const wantDuck = (cmd.buttons & Buttons.Duck) !== 0;
   const jumpDown = (cmd.buttons & Buttons.Jump) !== 0;
@@ -156,26 +168,29 @@ export function playerMove(
   const hasWish = _wish.lengthSq() > 1e-6;
   if (hasWish) _wish.normalize();
 
-  let maxSpeed = u2m(params.maxSpeedUnits);
+  const staminaScale = 1 - s.stamina / 100;
+  let maxSpeed = u2m(params.maxSpeedUnits) * staminaScale;
   if (s.ducked && s.grounded) maxSpeed *= MOVE.duckFraction;
   else if (cmd.buttons & Buttons.Walk) maxSpeed *= MOVE.walkFraction;
 
   if (s.grounded) {
     if (jumpPressed) {
       // CS:GO: jump from ground, clamp horizontal speed to 1.1 × max (no bhop gain), skip friction
-      const cap = u2m(params.maxSpeedUnits) * MOVE.bhopCapFraction;
+      const cap = u2m(params.maxSpeedUnits) * MOVE.bhopCapFraction * staminaScale;
       const hs = Math.hypot(s.vx, s.vz);
       if (hs > cap) {
         s.vx *= cap / hs;
         s.vz *= cap / hs;
       }
-      s.vy = MOVE.jumpImpulse;
+      // Fresh jump (stamina == 0) gets full impulse; chained spam-jumps dip slightly like CS stamina
+      s.vy = MOVE.jumpImpulse * (1 - s.stamina / 260);
+      s.stamina = Math.min(MOVE.staminaMax, s.stamina + MOVE.staminaJumpCost);
       s.grounded = false;
       ev.jumped = true;
       if (hasWish) airAccelerate(s, _wish, maxSpeed, dt);
     } else {
       applyFriction(s, dt);
-      if (hasWish) accelerate(s, _wish, maxSpeed, MOVE.accelerate, dt);
+      if (hasWish) accelerate(s, _wish, maxSpeed, MOVE.accelerate * staminaScale, dt);
       s.vy = 0;
     }
   } else {
@@ -262,6 +277,7 @@ function integrate(s: PlayerMoveState, world: CollisionWorld, dt: number, ev: Mo
   const r = MOVE.radius;
   const h = hullHeight(s);
   const wasGrounded = s.grounded;
+  const impactSpeed = Math.max(0, -s.vy);
 
   // Unclipped intended velocity (used by the stair step-up retry)
   const wantVx = s.vx;
@@ -361,6 +377,16 @@ function integrate(s: PlayerMoveState, world: CollisionWorld, dt: number, ev: Mo
 
   const nowGrounded = groundContact && s.vy <= 0;
   if (nowGrounded) s.vy = 0;
-  if (nowGrounded && !wasGrounded) ev.landed = true;
+  if (nowGrounded && !wasGrounded) {
+    ev.landed = true;
+    ev.landSpeed = impactSpeed;
+    if (impactSpeed > 1.2) {
+      const landFrac = Math.min(1.45, Math.max(0.25, impactSpeed / MOVE.jumpImpulse));
+      s.stamina = Math.min(MOVE.staminaMax, s.stamina + MOVE.staminaLandCost * landFrac);
+      const damp = 1 - Math.min(0.4, MOVE.landingSlowdown * landFrac);
+      s.vx *= damp;
+      s.vz *= damp;
+    }
+  }
   s.grounded = nowGrounded;
 }

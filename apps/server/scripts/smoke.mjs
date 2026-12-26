@@ -2,7 +2,7 @@
 import WebSocket from 'ws';
 
 const url = process.argv[2] ?? 'ws://127.0.0.1:8080/ws';
-const PROTOCOL = 1;
+const PROTOCOL = 2;
 
 function hello(name, room) {
   const enc = new TextEncoder();

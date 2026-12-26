@@ -73,6 +73,34 @@ describe('CS:GO movement', () => {
     expect(jumps).toBe(6);
   });
 
+  it('landing applies CS-style slowdown & stamina penalty then recovers to full speed', () => {
+    const world = testWorld().world;
+    const s = run(1.0, () => cmd(Buttons.Forward), createMoveState(), world);
+    const speedBeforeJump = horizontalSpeedUnits(s);
+    expect(speedBeforeJump).toBeGreaterThan(205);
+
+    playerMove(s, cmd(Buttons.Forward | Buttons.Jump), world, TICK_DT, PARAMS);
+    let landSpeed = 0;
+    let speedOnLand = 0;
+    for (let i = 0; i < 200; i++) {
+      const ev = playerMove(s, cmd(Buttons.Forward), world, TICK_DT, PARAMS);
+      if (ev.landed) {
+        landSpeed = ev.landSpeed;
+        speedOnLand = horizontalSpeedUnits(s);
+        break;
+      }
+    }
+    expect(landSpeed).toBeGreaterThan(6.5);
+    expect(s.stamina).toBeGreaterThan(15);
+    // Landing cuts horizontal velocity noticeably (~25%)
+    expect(speedOnLand).toBeLessThan(speedBeforeJump * 0.82);
+
+    // Within 0.8 s of running on flat ground, stamina recovers and player returns to full speed
+    run(0.8, () => cmd(Buttons.Forward), s, world);
+    expect(s.stamina).toBe(0);
+    expect(horizontalSpeedUnits(s)).toBeGreaterThan(205);
+  });
+
   it('walls stop you and you slide along them', () => {
     const { world } = testWorld([{ c: [0, 1.5, -3], s: [20, 3, 0.5], m: MaterialId.Concrete }]);
     const s = run(2.0, () => cmd(Buttons.Forward), createMoveState(), world);
