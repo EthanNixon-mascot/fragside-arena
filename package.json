@@ -1,0 +1,30 @@
+{
+  "name": "fragside-arena",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Fragside Arena — 1v1/2v2 tactical arena FPS (three.js client, 128-tick authoritative Node server)",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "tools/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev:client": "npm run dev -w @fragside/client",
+    "dev:server": "npm run dev -w @fragside/server",
+    "build": "npm run build -w @fragside/client && npm run build -w @fragside/server",
+    "typecheck": "tsc -p packages/shared && tsc -p apps/server && tsc -p apps/client",
+    "test": "vitest run",
+    "start": "node apps/server/dist/index.js",
+    "assets:optimize": "npm run optimize -w @fragside/assets",
+    "assets:inspect": "npm run inspect -w @fragside/assets"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

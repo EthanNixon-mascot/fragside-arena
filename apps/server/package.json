@@ -1,0 +1,23 @@
+{
+  "name": "@fragside/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Fragside Arena authoritative game server: 128-tick rooms in worker threads, static client hosting, WebSocket transport.",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "node build.mjs",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@fragside/shared": "*",
+    "three": "^0.188.0",
+    "three-mesh-bvh": "^0.10.1",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@fragside/assets",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "glTF asset pipeline: optimize (dedup/prune/weld/meshopt) and inspect (bounds, scale, bones, materials, collision tags).",
+  "scripts": {
+    "optimize": "node src/optimize.mjs",
+    "inspect": "node src/inspect.mjs"
+  },
+  "dependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "meshoptimizer": "^1.3.0"
+  }
+}
