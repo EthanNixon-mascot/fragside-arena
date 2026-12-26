@@ -1,0 +1,17 @@
+services:
+  arena2:
+    build:
+      context: .
+      args:
+        BUILD_ID: ${BUILD_ID:-prod}
+    image: fragside-arena:latest
+    container_name: fragside-arena2
+    restart: unless-stopped
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    environment:
+      NODE_ENV: production
+      PORT: "80"
+      BUILD_ID: ${BUILD_ID:-prod}
+    ports:
+      - "127.0.0.1:${PORT:-8082}:80"
