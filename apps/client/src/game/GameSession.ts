@@ -8,6 +8,7 @@ import {
   DEG2RAD,
   eyeHeight,
   horizontalSpeedUnits,
+  INTERP_TICKS,
   MatchSim,
   playerMove,
   samplePattern,
@@ -73,7 +74,6 @@ interface RemoteActor {
   operator: OperatorMesh;
 }
 
-const INTERP_TICKS = 8;
 const MAX_PITCH = 89 * DEG2RAD;
 const BOT_NAMES: Record<BotDifficulty, string> = {
   easy: '[BOT] Rook',
@@ -554,11 +554,11 @@ export class GameSession {
                     : ev.weaponId === 'm4a1'
                       ? 1.12
                       : 0.88;
-            this.shotPitchVel += 17 * cal;
-            this.shotYawVel += (Math.random() - 0.5) * 8.5 * cal;
-            this.shotEyeDipVel -= 0.13 * cal;
-            this.shotRollImpulse = (Math.random() < 0.5 ? -1 : 1) * 0.0042 * cal;
-            this.shotFovKick = Math.min(1.25, this.shotFovKick + 0.38 * cal);
+            this.shotPitchVel += 21.5 * cal;
+            this.shotYawVel += (Math.random() - 0.5) * 10.0 * cal;
+            this.shotEyeDipVel -= 0.21 * cal;
+            this.shotRollImpulse = (Math.random() < 0.5 ? -1 : 1) * 0.0056 * cal;
+            this.shotFovKick = Math.min(1.55, this.shotFovKick + 0.52 * cal);
           }
         } else {
           const op = this.localOperators.get(ev.shooterId) ?? this.remotes.get(ev.shooterId)?.operator;

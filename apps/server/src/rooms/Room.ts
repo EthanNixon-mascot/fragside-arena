@@ -4,6 +4,7 @@ import {
   CollisionWorld,
   decode,
   encode,
+  INTERP_TICKS,
   MatchSim,
   MsgType,
   PROTOCOL_VERSION,
@@ -100,10 +101,15 @@ export class Room {
       }
       case MsgType.Input: {
         if (!sess) return;
+        const newestCmdTick = msg.cmds.length > 0 ? msg.cmds[msg.cmds.length - 1].tick : 0;
         for (const c of msg.cmds) {
           if (c.tick <= sess.lastQueuedTick) continue;
           if (!Number.isFinite(c.yaw) || !Number.isFinite(c.pitch)) continue;
           c.pitch = Math.max(-1.55, Math.min(1.55, c.pitch));
+          if (msg.ackTick > 0) {
+            const cmdAge = Math.max(0, newestCmdTick - c.tick);
+            c.viewTick = Math.max(1, msg.ackTick - INTERP_TICKS - cmdAge);
+          }
           sess.queue.push(c);
           sess.lastQueuedTick = c.tick;
         }
@@ -168,8 +174,30 @@ export class Room {
   removeSession(sid: number): void {
     const sess = this.sessions.get(sid);
     if (!sess) return;
+    const leaver = this.sim.players.get(sess.playerId);
     this.sessions.delete(sid);
     this.sim.removePlayer(sess.playerId);
+    const allowFill = this.opts.botFill !== false && !this.opts.roomId.endsWith('-nobot');
+    if (!allowFill && this.sessions.size === 1) {
+      const sole = [...this.sessions.values()][0];
+      const rem = this.sim.players.get(sole.playerId);
+      const evBytes = encode(
+        {
+          type: MsgType.Events,
+          events: [
+            {
+              type: 'banner',
+              tick: this.sim.tick,
+              title: 'OPPONENT DISCONNECTED',
+              subtitle: `${leaver?.name ?? 'Opponent'} left · Victory by forfeit (ESC to re-queue)`,
+              winnerTeam: rem?.team ?? null,
+            },
+          ],
+        },
+        this.writer,
+      );
+      this.opts.send(sole.sid, evBytes);
+    }
     this.syncBotFill();
   }
 

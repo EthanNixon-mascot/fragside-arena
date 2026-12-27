@@ -219,4 +219,88 @@ describe('MatchSim & BotBrain', () => {
     expect(taggedSpeed).toBeGreaterThan(preHitSpeed * 0.65);
     expect(runner.move.stamina).toBeLessThanOrEqual(22);
   });
+
+  it('250 ms server lag compensation rewinds fast-strafing enemy hitboxes to the shooter viewTick and clamps >250 ms abuse', () => {
+    const { map, world } = testWorld();
+    const sim = new MatchSim({ mode: 'training', map, world });
+    const shooter = sim.addPlayer({
+      name: 'LagShooter',
+      team: 0,
+      primary: 'deagle',
+      trainingSpawn: { x: 0, y: 0, z: 10, yaw: 0 },
+    });
+    const strafer = sim.addPlayer({
+      name: 'FastStrafer',
+      team: 1,
+      primary: 'knife',
+      trainingSpawn: { x: -3.0, y: 0, z: 2.0, yaw: 0 },
+    });
+    const cmds = new Map<number, UserCmd>();
+
+    // Let Deagle finish draw time while strafer sprints right (+X) across z = 2.0 at 250 u/s (~6.35 m/s)
+    let tick = 0;
+    let historicalX = 0;
+    let historicalTick = 0;
+    for (let i = 0; i < 160; i++) {
+      tick++;
+      cmds.set(shooter.id, { tick, buttons: 0, yaw: 0, pitch: 0, weaponSlot: 0 });
+      cmds.set(strafer.id, { tick, buttons: Buttons.Right, yaw: 0, pitch: 0, weaponSlot: 3 });
+      sim.step(cmds);
+      if (i === 141) {
+        // Record strafer's exact world X 18 ticks (~140 ms = ~78 ms RTT + 62.5 ms interp) before the shot
+        historicalX = strafer.move.x;
+        historicalTick = sim.tick;
+      }
+    }
+
+    // By tick 160 (18 ticks @ 6.35 m/s = 0.893 m), strafer has moved ~5x chest hitbox radius past historicalX
+    expect(strafer.move.x - historicalX).toBeGreaterThan(0.82);
+
+    // 1. Aiming at historicalX WITH viewTick = historicalTick (~148 ms rewind <= 250 ms) lands a clean chest hit!
+    const aimAtHistoricalYaw = Math.atan2(-(historicalX - shooter.move.x), -(2.0 - shooter.move.z));
+    tick++;
+    cmds.set(shooter.id, {
+      tick,
+      buttons: Buttons.Attack,
+      yaw: aimAtHistoricalYaw,
+      pitch: -0.02,
+      weaponSlot: 0,
+      viewTick: historicalTick,
+    });
+    cmds.set(strafer.id, { tick, buttons: Buttons.Right, yaw: 0, pitch: 0, weaponSlot: 3 });
+    const lagCompEvents = sim.step(cmds);
+    const hitEvent = lagCompEvents.find((e) => e.type === 'shot' && e.shooterId === shooter.id);
+    expect(hitEvent && hitEvent.type === 'shot' ? hitEvent.hit?.targetId : null).toBe(strafer.id);
+
+    // 2. Attempting to rewind 60 ticks (~470 ms > 250 ms cap) into an ancient position is clamped to 32 ticks and misses!
+    const secondShooter = sim.addPlayer({
+      name: 'LagAbuser',
+      team: 0,
+      primary: 'deagle',
+      trainingSpawn: { x: 0, y: 0, z: 10, yaw: 0 },
+    });
+    const veryOldX = strafer.poseHistory[0]?.x ?? -3.0;
+    for (let i = 0; i < 140; i++) {
+      tick++;
+      cmds.set(shooter.id, { tick, buttons: 0, yaw: 0, pitch: 0, weaponSlot: 0 });
+      cmds.set(secondShooter.id, { tick, buttons: 0, yaw: 0, pitch: 0, weaponSlot: 0 });
+      cmds.set(strafer.id, { tick, buttons: Buttons.Right, yaw: 0, pitch: 0, weaponSlot: 3 });
+      sim.step(cmds);
+    }
+    const aimAtAncientYaw = Math.atan2(-(veryOldX - secondShooter.move.x), -(2.0 - secondShooter.move.z));
+    tick++;
+    cmds.set(secondShooter.id, {
+      tick,
+      buttons: Buttons.Attack,
+      yaw: aimAtAncientYaw,
+      pitch: -0.02,
+      weaponSlot: 0,
+      viewTick: 1, // >1.5 seconds old -> clamped to (sim.tick - 32)
+    });
+    cmds.set(strafer.id, { tick, buttons: Buttons.Right, yaw: 0, pitch: 0, weaponSlot: 3 });
+    const clampedEvents = sim.step(cmds);
+    const clampedShot = clampedEvents.find((e) => e.type === 'shot' && e.shooterId === secondShooter.id);
+    expect(clampedShot && clampedShot.type === 'shot' ? clampedShot.hit : null).toBeNull();
+  });
 });
+

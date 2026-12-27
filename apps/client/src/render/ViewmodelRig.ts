@@ -158,17 +158,17 @@ export class ViewmodelRig {
     const heavy =
       weaponId === 'awm' ? 2.1 : weaponId === 'deagle' ? 1.6 : weaponId === 'ak47' ? 1.22 : weaponId === 'm4a1' ? 1.05 : 0.85;
 
-    // Tight CS2-style straight-back mechanical kick (~3-5 cm) with controlled ~5-7° muzzle rise
-    this.recoilBack = Math.min(0.052, this.recoilBack + 0.011 * heavy);
-    this.recoilBackVel = Math.min(1.05, this.recoilBackVel + 0.44 * heavy);
-    this.recoilUp = Math.min(0.018, this.recoilUp + 0.0032 * heavy);
-    this.recoilUpVel = Math.min(0.45, this.recoilUpVel + 0.16 * heavy);
-    this.recoilPitch = Math.min(0.115, this.recoilPitch + 0.022 * heavy);
-    this.recoilPitchVel = Math.min(2.1, this.recoilPitchVel + 0.92 * heavy);
+    // Authoritative straight-back shoulder punch (~4.5-6.8 cm) with controlled ~5-7° muzzle rise (no wild flip)
+    this.recoilBack = Math.min(0.068, this.recoilBack + 0.017 * heavy);
+    this.recoilBackVel = Math.min(1.35, this.recoilBackVel + 0.58 * heavy);
+    this.recoilUp = Math.min(0.020, this.recoilUp + 0.0038 * heavy);
+    this.recoilUpVel = Math.min(0.50, this.recoilUpVel + 0.18 * heavy);
+    this.recoilPitch = Math.min(0.125, this.recoilPitch + 0.025 * heavy);
+    this.recoilPitchVel = Math.min(2.25, this.recoilPitchVel + 1.02 * heavy);
     const twistDir = Math.random() < 0.74 ? 1 : -0.65;
-    this.recoilRollVel += twistDir * (0.48 + Math.random() * 0.28) * heavy;
+    this.recoilRollVel += twistDir * (0.58 + Math.random() * 0.32) * heavy;
 
-    this.slideKick = 1.0;
+    this.slideKick = 1.25;
     this.inspectTimer = 0;
     this.spawnBrassShell(weaponId);
 
@@ -249,8 +249,8 @@ export class ViewmodelRig {
     const springSteps = Math.max(1, Math.ceil(sdt * 240));
     const sh = sdt / springSteps;
     for (let i = 0; i < springSteps; i++) {
-      this.recoilBackVel += (-410 * recoilStiffScale * this.recoilBack - 32 * this.recoilBackVel) * sh;
-      this.recoilBack = Math.max(-0.006, Math.min(0.056, this.recoilBack + this.recoilBackVel * sh));
+      this.recoilBackVel += (-430 * recoilStiffScale * this.recoilBack - 33 * this.recoilBackVel) * sh;
+      this.recoilBack = Math.max(-0.008, Math.min(0.068, this.recoilBack + this.recoilBackVel * sh));
 
       this.recoilUpVel += (-380 * recoilStiffScale * this.recoilUp - 30 * this.recoilUpVel) * sh;
       this.recoilUp = Math.max(-0.005, Math.min(0.020, this.recoilUp + this.recoilUpVel * sh));

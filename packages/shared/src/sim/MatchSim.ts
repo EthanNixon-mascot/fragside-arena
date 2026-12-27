@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { BotBrain, NavGrid, type BotBehavior, type BotDifficulty } from '../bot/BotBrain';
 import { CollisionWorld } from '../collision/CollisionWorld';
-import { TICK_DT } from '../constants';
+import { MAX_REWIND_TICKS, TICK_DT } from '../constants';
 import { createHitboxSet, HitGroup, poseHitboxes, raycastHitboxes, type PosedCapsule } from '../hitboxes/Hitboxes';
 import type { MapData } from '../maps/MapData';
 import { MaterialId } from '../materials';
@@ -29,6 +29,16 @@ import { sidearmFor, WEAPONS, type WeaponId } from '../weapons/WeaponDefs';
 export type MatchMode = 'duel' | 'training';
 export type RoundPhase = 'freeze' | 'live' | 'round_end' | 'match_over';
 
+export interface PoseSample {
+  tick: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  duckAmount: number;
+}
+
 export interface SimPlayer {
   id: number;
   name: string;
@@ -51,8 +61,11 @@ export interface SimPlayer {
   respawnAt: number;
   trainingSpawn: { x: number; y: number; z: number; yaw: number } | null;
   hitboxes: PosedCapsule[];
+  rewindHitboxes: PosedCapsule[];
+  poseHistory: PoseSample[];
   lastCmd: UserCmd;
   lastProcessedTick: number;
+  lastViewTick: number;
   lastMoveEvents: MoveEvents;
 }
 
@@ -212,8 +225,11 @@ export class MatchSim {
       respawnAt: 0,
       trainingSpawn: opts.trainingSpawn ?? null,
       hitboxes: createHitboxSet(),
+      rewindHitboxes: createHitboxSet(),
+      poseHistory: [],
       lastCmd: { tick: 0, buttons: 0, yaw: spawn.yaw, pitch: 0, weaponSlot: 0 },
       lastProcessedTick: 0,
+      lastViewTick: 0,
       lastMoveEvents: { jumped: false, landed: false, landSpeed: 0, footstep: false },
     };
     poseHitboxes(p.hitboxes, {
@@ -409,12 +425,14 @@ export class MatchSim {
           this.nav,
           frozen,
         );
+        p.lastCmd = cmd;
       } else {
         const incoming = cmdsByPlayer.get(p.id);
         if (incoming) {
           cmd = incoming;
           p.lastCmd = incoming;
           p.lastProcessedTick = incoming.tick;
+          p.lastViewTick = incoming.viewTick ?? 0;
         } else {
           cmd = p.lastCmd;
         }
@@ -436,6 +454,7 @@ export class MatchSim {
         const side = this.score.sideOf(p.team);
         const sp = p.trainingSpawn ?? this.pickSpawn(side, p.team);
         p.move = createMoveState(sp.x, sp.y, sp.z, sp.yaw);
+        p.poseHistory.length = 0;
       }
 
       poseHitboxes(p.hitboxes, {
@@ -446,6 +465,16 @@ export class MatchSim {
         pitch: p.move.pitch,
         duckAmount: p.move.duckAmount,
       });
+      p.poseHistory.push({
+        tick: this.tick,
+        x: p.move.x,
+        y: p.move.y,
+        z: p.move.z,
+        yaw: p.move.yaw,
+        pitch: p.move.pitch,
+        duckAmount: p.move.duckAmount,
+      });
+      if (p.poseHistory.length > 64) p.poseHistory.shift();
 
       recoverWeapon(def, rt, this.simTime, TICK_DT);
       if (updateReload(def, rt, this.simTime) && this.mode === 'training') {
@@ -475,9 +504,15 @@ export class MatchSim {
       } else {
         p.emptyAutoReloadAt = 0;
       }
+    }
 
-      // Firing
-      const trigger = !combatLocked && (cmd.buttons & Buttons.Attack) !== 0;
+    // 1b. Resolve firing after all players have moved & recorded poseHistory for this tick
+    for (const p of this.players.values()) {
+      if (!p.alive) continue;
+      const wId = this.activeWeaponId(p);
+      const def = WEAPONS[wId];
+      const rt = this.activeRuntime(p);
+      const trigger = !combatLocked && (p.lastCmd.buttons & Buttons.Attack) !== 0;
       const fireState = tryFire(def, rt, this.simTime, trigger);
       if (fireState === 'ok') {
         if (def.slot === 'melee') {
@@ -524,6 +559,45 @@ export class MatchSim {
     nextRt.triggerLatched = true;
   }
 
+  /**
+   * Returns `target.hitboxes` posed at `shooter.lastViewTick` (clamped to MAX_REWIND_TICKS = 250 ms)
+   * when lag compensation is active, or `target.hitboxes` at `this.tick` for local/bot shots.
+   */
+  private getTargetHitboxes(shooter: SimPlayer, target: SimPlayer): PosedCapsule[] {
+    if (shooter.isBot || shooter.lastViewTick <= 0 || target.poseHistory.length === 0) {
+      return target.hitboxes;
+    }
+    const minTick = Math.max(1, this.tick - MAX_REWIND_TICKS);
+    const desiredTick = Math.max(minTick, Math.min(this.tick, shooter.lastViewTick));
+    if (desiredTick >= this.tick) return target.hitboxes;
+
+    const hist = target.poseHistory;
+    let chosen = hist[hist.length - 1];
+    for (let i = hist.length - 1; i >= 0; i--) {
+      if (hist[i].tick <= desiredTick) {
+        if (i + 1 < hist.length && hist[i + 1].tick > hist[i].tick) {
+          const a = hist[i];
+          const b = hist[i + 1];
+          const t = Math.max(0, Math.min(1, (desiredTick - a.tick) / (b.tick - a.tick)));
+          poseHitboxes(target.rewindHitboxes, {
+            x: a.x + (b.x - a.x) * t,
+            y: a.y + (b.y - a.y) * t,
+            z: a.z + (b.z - a.z) * t,
+            yaw: a.yaw + (b.yaw - a.yaw) * t,
+            pitch: a.pitch + (b.pitch - a.pitch) * t,
+            duckAmount: a.duckAmount + (b.duckAmount - a.duckAmount) * t,
+          });
+          return target.rewindHitboxes;
+        }
+        chosen = hist[i];
+        break;
+      }
+      chosen = hist[i];
+    }
+    poseHitboxes(target.rewindHitboxes, chosen);
+    return target.rewindHitboxes;
+  }
+
   private fireBullet(shooter: SimPlayer, weaponId: WeaponId): void {
     const def = WEAPONS[weaponId];
     const rt = this.activeRuntime(shooter);
@@ -537,7 +611,7 @@ export class MatchSim {
     const targets: BulletTarget[] = [];
     for (const other of this.players.values()) {
       if (!other.alive || other.id === shooter.id || other.team === shooter.team) continue;
-      targets.push({ id: other.id, hitboxes: other.hitboxes, armored: other.armor });
+      targets.push({ id: other.id, hitboxes: this.getTargetHitboxes(shooter, other), armored: other.armor });
     }
 
     const res = traceBullet(this.world, _origin, _dir, def, targets);
@@ -590,7 +664,7 @@ export class MatchSim {
 
     for (const other of this.players.values()) {
       if (!other.alive || other.id === shooter.id || other.team === shooter.team) continue;
-      const h = raycastHitboxes(_origin, _dir, other.hitboxes, bestDist);
+      const h = raycastHitboxes(_origin, _dir, this.getTargetHitboxes(shooter, other), bestDist);
       if (h) {
         bestDist = h.distance;
         bestVictim = other;
@@ -782,6 +856,8 @@ export class MatchSim {
     p.attack2Held = false;
     p.reloadHeld = false;
     p.emptyAutoReloadAt = 0;
+    p.poseHistory.length = 0;
+    p.lastViewTick = 0;
     p.lastCmd = { tick: p.lastProcessedTick, buttons: 0, yaw, pitch: 0, weaponSlot: 0 };
     poseHitboxes(p.hitboxes, { x, y, z, yaw, pitch: 0, duckAmount: 0 });
   }
