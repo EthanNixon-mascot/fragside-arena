@@ -165,60 +165,63 @@ export class SoundFX {
       return;
     }
 
-    // Layer 0: Live-recorded CC0 1.0 firearm acoustic transient (filtered for suppressed weapons & distance)
+    // Layer 0: Live-recorded CC0 1.0 firearm acoustic transient + deep physical sub-bass chest thump
     this.playAcousticSample(ctx, weaponId, detune, dryAtten, wetAtten, distanceMeters);
+    const subWeight =
+      weaponId === 'awm' ? 1.15 : weaponId === 'deagle' ? 0.92 : weaponId === 'ak47' ? 0.80 : weaponId === 'm4a1' ? 0.72 : 0.54;
+    this.pitchPunch(ctx, 82 * detune, 28, 0.145, subWeight * dryAtten, 'sine');
 
     switch (weaponId) {
       case 'ak47': {
         // Heavy 7.62×39mm: deep sub-chest slam + woody mid-low saturated bark + sharp muzzle crack + AK steel bolt carrier clack
-        this.pitchPunch(ctx, 155 * detune, 36, 0.135, 0.82 * dryAtten, 'sine');
-        this.pitchPunch(ctx, 250 * detune, 62, 0.09, 0.52 * dryAtten, 'triangle');
-        this.filteredNoise(ctx, this.brownBuf, 440 * detune, 0.85, 'lowpass', 0.001, 0.23, 0.92 * dryAtten, 0.85 * wetAtten, true);
-        this.filteredNoise(ctx, this.whiteBuf, 1450 * detune, 0.9, 'bandpass', 0.001, 0.11, 0.62 * dryAtten, 0.72 * wetAtten, true);
-        this.filteredNoise(ctx, this.whiteBuf, 3900 * detune, 1.2, 'bandpass', 0.0005, 0.024, 0.58 * dryAtten, 0.45 * wetAtten, false);
+        this.pitchPunch(ctx, 155 * detune, 36, 0.145, 0.92 * dryAtten, 'sine');
+        this.pitchPunch(ctx, 250 * detune, 62, 0.095, 0.58 * dryAtten, 'triangle');
+        this.filteredNoise(ctx, this.brownBuf, 440 * detune, 0.85, 'lowpass', 0.001, 0.25, 0.98 * dryAtten, 0.88 * wetAtten, true);
+        this.filteredNoise(ctx, this.whiteBuf, 1450 * detune, 0.9, 'bandpass', 0.001, 0.11, 0.65 * dryAtten, 0.74 * wetAtten, true);
+        this.filteredNoise(ctx, this.whiteBuf, 3900 * detune, 1.2, 'bandpass', 0.0005, 0.024, 0.60 * dryAtten, 0.45 * wetAtten, false);
         if (isLocal) {
-          this.mechBoltClack(ctx, 0.032, 1950 * detune, 0.22);
+          this.mechBoltClack(ctx, 0.028, 1780 * detune, 0.30);
           this.brassClink(ctx, 0.34 + Math.random() * 0.08);
         }
         break;
       }
       case 'm4a1': {
         // High-pressure 5.56×45mm: tight chest punch + crisp upper-mid snap + clean buffer-spring bolt click
-        this.pitchPunch(ctx, 175 * detune, 42, 0.115, 0.72 * dryAtten, 'sine');
-        this.pitchPunch(ctx, 310 * detune, 78, 0.075, 0.44 * dryAtten, 'triangle');
-        this.filteredNoise(ctx, this.brownBuf, 560 * detune, 0.9, 'lowpass', 0.001, 0.19, 0.82 * dryAtten, 0.76 * wetAtten, true);
-        this.filteredNoise(ctx, this.whiteBuf, 1950 * detune, 1.0, 'bandpass', 0.001, 0.095, 0.60 * dryAtten, 0.68 * wetAtten, true);
-        this.filteredNoise(ctx, this.whiteBuf, 4600 * detune, 1.3, 'bandpass', 0.0005, 0.020, 0.56 * dryAtten, 0.40 * wetAtten, false);
+        this.pitchPunch(ctx, 175 * detune, 40, 0.125, 0.82 * dryAtten, 'sine');
+        this.pitchPunch(ctx, 310 * detune, 76, 0.08, 0.50 * dryAtten, 'triangle');
+        this.filteredNoise(ctx, this.brownBuf, 560 * detune, 0.9, 'lowpass', 0.001, 0.21, 0.88 * dryAtten, 0.78 * wetAtten, true);
+        this.filteredNoise(ctx, this.whiteBuf, 1950 * detune, 1.0, 'bandpass', 0.001, 0.095, 0.62 * dryAtten, 0.68 * wetAtten, true);
+        this.filteredNoise(ctx, this.whiteBuf, 4600 * detune, 1.3, 'bandpass', 0.0005, 0.020, 0.58 * dryAtten, 0.40 * wetAtten, false);
         if (isLocal) {
-          this.mechBoltClack(ctx, 0.026, 2350 * detune, 0.19);
+          this.mechBoltClack(ctx, 0.024, 2180 * detune, 0.27);
           this.brassClink(ctx, 0.32 + Math.random() * 0.08);
         }
         break;
       }
       case 'awm': {
         // Thunderous .338 Lapua Magnum: seismic sub-bass boom + saturated cannon roar + long courtyard reverb tail + bolt rack
-        this.pitchPunch(ctx, 138 * detune, 28, 0.30, 1.05 * dryAtten, 'sine');
-        this.pitchPunch(ctx, 220 * detune, 44, 0.21, 0.75 * dryAtten, 'sawtooth');
-        this.filteredNoise(ctx, this.brownBuf, 380 * detune, 0.8, 'lowpass', 0.001, 0.46, 1.15 * dryAtten, 1.35 * wetAtten, true);
-        this.filteredNoise(ctx, this.whiteBuf, 1300 * detune, 0.75, 'bandpass', 0.001, 0.24, 0.82 * dryAtten, 1.25 * wetAtten, true);
-        this.filteredNoise(ctx, this.whiteBuf, 3600 * detune, 1.1, 'bandpass', 0.0005, 0.035, 0.72 * dryAtten, 0.85 * wetAtten, false);
+        this.pitchPunch(ctx, 138 * detune, 26, 0.32, 1.15 * dryAtten, 'sine');
+        this.pitchPunch(ctx, 220 * detune, 44, 0.22, 0.80 * dryAtten, 'sawtooth');
+        this.filteredNoise(ctx, this.brownBuf, 380 * detune, 0.8, 'lowpass', 0.001, 0.48, 1.22 * dryAtten, 1.38 * wetAtten, true);
+        this.filteredNoise(ctx, this.whiteBuf, 1300 * detune, 0.75, 'bandpass', 0.001, 0.24, 0.85 * dryAtten, 1.25 * wetAtten, true);
+        this.filteredNoise(ctx, this.whiteBuf, 3600 * detune, 1.1, 'bandpass', 0.0005, 0.035, 0.74 * dryAtten, 0.85 * wetAtten, false);
         if (isLocal) {
           // Bolt-action cycle click-clack after shot
-          this.mechBoltClack(ctx, 0.36, 1650, 0.24);
-          this.mechBoltClack(ctx, 0.54, 2150, 0.26);
+          this.mechBoltClack(ctx, 0.36, 1580, 0.30);
+          this.mechBoltClack(ctx, 0.54, 2050, 0.32);
           this.brassClink(ctx, 0.62);
         }
         break;
       }
       case 'deagle': {
         // .50 Action Express hand cannon: heavy low-mid punch + metallic slide slam + big room slapback
-        this.pitchPunch(ctx, 162 * detune, 35, 0.19, 0.92 * dryAtten, 'sine');
-        this.pitchPunch(ctx, 265 * detune, 56, 0.12, 0.60 * dryAtten, 'sawtooth');
-        this.filteredNoise(ctx, this.brownBuf, 490 * detune, 0.85, 'lowpass', 0.001, 0.30, 0.98 * dryAtten, 1.05 * wetAtten, true);
-        this.filteredNoise(ctx, this.whiteBuf, 1700 * detune, 0.9, 'bandpass', 0.001, 0.15, 0.70 * dryAtten, 0.92 * wetAtten, true);
-        this.filteredNoise(ctx, this.whiteBuf, 4200 * detune, 1.2, 'bandpass', 0.0005, 0.025, 0.62 * dryAtten, 0.60 * wetAtten, false);
+        this.pitchPunch(ctx, 162 * detune, 34, 0.20, 1.0 * dryAtten, 'sine');
+        this.pitchPunch(ctx, 265 * detune, 54, 0.13, 0.65 * dryAtten, 'sawtooth');
+        this.filteredNoise(ctx, this.brownBuf, 490 * detune, 0.85, 'lowpass', 0.001, 0.32, 1.05 * dryAtten, 1.08 * wetAtten, true);
+        this.filteredNoise(ctx, this.whiteBuf, 1700 * detune, 0.9, 'bandpass', 0.001, 0.15, 0.72 * dryAtten, 0.92 * wetAtten, true);
+        this.filteredNoise(ctx, this.whiteBuf, 4200 * detune, 1.2, 'bandpass', 0.0005, 0.025, 0.64 * dryAtten, 0.60 * wetAtten, false);
         if (isLocal) {
-          this.mechBoltClack(ctx, 0.038, 1780 * detune, 0.26);
+          this.mechBoltClack(ctx, 0.034, 1680 * detune, 0.32);
           this.brassClink(ctx, 0.38);
         }
         break;

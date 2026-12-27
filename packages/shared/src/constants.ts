@@ -20,5 +20,10 @@ export const PROTOCOL_VERSION = 2;
 /** How many past user commands each input packet repeats (loss resilience). */
 export const INPUT_REDUNDANCY = 3;
 
-/** Max lag-compensation rewind window (ms). */
+/** Remote entity interpolation buffer in ticks (8 ticks @ 128 Hz = 62.5 ms). */
+export const INTERP_TICKS = 8;
+
+/** Max lag-compensation rewind window (ms & ticks). */
 export const MAX_REWIND_MS = 250;
+export const MAX_REWIND_TICKS = Math.round((MAX_REWIND_MS / 1000) * TICK_RATE);
+

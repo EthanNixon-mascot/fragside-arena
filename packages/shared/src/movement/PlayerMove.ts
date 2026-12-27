@@ -26,6 +26,8 @@ export interface UserCmd {
   pitch: number;
   /** Weapon slot request (0 = none, 1..n = slot). */
   weaponSlot: number;
+  /** Optional server-annotated historical tick that the client saw when firing (lag compensation). */
+  viewTick?: number;
 }
 
 /** Plain, serializable player movement state (used for prediction + reconciliation). */
