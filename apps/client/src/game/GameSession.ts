@@ -258,6 +258,20 @@ export class GameSession {
     }
   }
 
+  /** Directly equips any primary, sidearm (`usp` / `glock`), or `knife` in local sessions. */
+  forceEquipWeapon(weaponId: WeaponId): void {
+    if (weaponId === 'usp' || weaponId === 'glock') {
+      this.localSim?.setSidearm(this.myId, weaponId);
+      this.pendingSlotReq = 2;
+      this.viewmodel.setWeapon(weaponId);
+    } else if (weaponId === 'knife') {
+      this.pendingSlotReq = 3;
+      this.viewmodel.setWeapon('knife');
+    } else if (WEAPONS[weaponId]?.pickable) {
+      this.pickWeapon(weaponId);
+    }
+  }
+
   dispose(): void {
     this.net?.disconnect();
     this.net = null;
@@ -540,11 +554,11 @@ export class GameSession {
                     : ev.weaponId === 'm4a1'
                       ? 1.12
                       : 0.88;
-            this.shotPitchVel += 45 * cal;
-            this.shotYawVel += (Math.random() - 0.5) * 26 * cal;
-            this.shotEyeDipVel -= 0.36 * cal;
-            this.shotRollImpulse = (Math.random() < 0.5 ? -1 : 1) * 0.011 * cal;
-            this.shotFovKick = Math.min(3.4, this.shotFovKick + 1.05 * cal);
+            this.shotPitchVel += 17 * cal;
+            this.shotYawVel += (Math.random() - 0.5) * 8.5 * cal;
+            this.shotEyeDipVel -= 0.13 * cal;
+            this.shotRollImpulse = (Math.random() < 0.5 ? -1 : 1) * 0.0042 * cal;
+            this.shotFovKick = Math.min(1.25, this.shotFovKick + 0.38 * cal);
           }
         } else {
           const op = this.localOperators.get(ev.shooterId) ?? this.remotes.get(ev.shooterId)?.operator;
@@ -570,11 +584,11 @@ export class GameSession {
             this.hud.notifyHit(ev.hit.damage, ev.hit.group, ev.hit.wallsPenetrated, ev.hit.killed);
             this.sfx.playHitMarker(ev.hit.group === 0, ev.hit.killed);
           } else if (ev.hit.targetId === this.myId) {
-            // Tactile armored aimpunch flinch when shot — feels physical without freezing movement
-            const flinch = ev.hit.group === 0 ? 54 : 26;
+            // Tactile armored aimpunch flinch when shot — subtle and physical without freezing movement
+            const flinch = ev.hit.group === 0 ? 28 : 14;
             this.shotPitchVel += flinch;
-            this.shotYawVel += (Math.random() - 0.5) * flinch * 0.7;
-            this.shotRollImpulse += (Math.random() < 0.5 ? -1 : 1) * 0.018;
+            this.shotYawVel += (Math.random() - 0.5) * flinch * 0.6;
+            this.shotRollImpulse += (Math.random() < 0.5 ? -1 : 1) * 0.009;
           }
         }
       } else if (ev.type === 'kill') {

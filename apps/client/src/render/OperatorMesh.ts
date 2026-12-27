@@ -1,175 +1,217 @@
 import * as THREE from 'three';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { TeamIndex, WeaponId } from '@fragside/shared';
+import { ASSETS } from './AssetRegistry';
 import { buildWeaponModel, type WeaponModelRig } from './WeaponModels';
 
-const MAT_BOOT = new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.78, metalness: 0.1 });
-const MAT_VISOR = new THREE.MeshStandardMaterial({ color: 0x0e1822, roughness: 0.16, metalness: 0.85 });
-const MAT_BALACLAVA = new THREE.MeshStandardMaterial({ color: 0x22252b, roughness: 0.85 });
-const MAT_GLOVE = new THREE.MeshStandardMaterial({ color: 0x1b1e23, roughness: 0.7 });
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const _qDelta = new THREE.Quaternion();
+const _vTmp = new THREE.Vector3();
 
-interface FactionPalette {
-  uniform: THREE.MeshStandardMaterial;
-  vest: THREE.MeshStandardMaterial;
-  helmet: THREE.MeshStandardMaterial;
-  accent: THREE.MeshStandardMaterial;
+// Cached normalized skinned bounds of `ASSETS.operator.scene` so we only sample vertices once
+let cachedOpMetrics: { scale: number; offsetX: number; offsetY: number; offsetZ: number } | null = null;
+
+function getOperatorMetrics(template: THREE.Object3D): {
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+  offsetZ: number;
+} {
+  if (cachedOpMetrics) return cachedOpMetrics;
+  template.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  template.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const pos = mesh.geometry?.attributes?.position;
+    if (!pos) return;
+    const sk = o as THREE.SkinnedMesh;
+    if (sk.isSkinnedMesh && sk.skeleton) {
+      sk.skeleton.update();
+      const stride = Math.max(1, Math.floor(pos.count / 1200));
+      for (let i = 0; i < pos.count; i += stride) {
+        sk.getVertexPosition(i, _vTmp);
+        _vTmp.applyMatrix4(sk.matrixWorld);
+        if (Number.isFinite(_vTmp.y)) box.expandByPoint(_vTmp);
+      }
+    } else {
+      mesh.geometry.computeBoundingBox();
+      if (mesh.geometry.boundingBox) {
+        box.union(mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld));
+      }
+    }
+  });
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const height = Math.max(0.1, size.y);
+  const scale = 1.83 / height;
+  cachedOpMetrics = {
+    scale,
+    offsetX: center.x * scale,
+    offsetY: -box.min.y * scale,
+    offsetZ: center.z * scale,
+  };
+  return cachedOpMetrics;
 }
 
-// High-contrast military faction palettes with subtle self-illumination lift so silhouettes read
-// crisply at 35–40 m against concrete, brick, wood, and shadow.
-const PALETTES: Record<TeamIndex, FactionPalette> = {
-  0: {
-    // Team Alpha (CT Slate / Cobalt Tactical)
-    uniform: new THREE.MeshStandardMaterial({ color: 0x2c425c, roughness: 0.78, emissive: 0x0a1624, emissiveIntensity: 0.55 }),
-    vest: new THREE.MeshStandardMaterial({ color: 0x1f2b38, roughness: 0.65, metalness: 0.15 }),
-    helmet: new THREE.MeshStandardMaterial({ color: 0x283a4f, roughness: 0.52, metalness: 0.22 }),
-    accent: new THREE.MeshStandardMaterial({ color: 0x4ba3ff, roughness: 0.4, emissive: 0x1b5fa8, emissiveIntensity: 0.75 }),
-  },
-  1: {
-    // Team Bravo (OpFor Coyote Tan / Crimson Tactical — high warm contrast vs grey/blue walls)
-    uniform: new THREE.MeshStandardMaterial({ color: 0xa87e51, roughness: 0.76, emissive: 0x2b1a0a, emissiveIntensity: 0.55 }),
-    vest: new THREE.MeshStandardMaterial({ color: 0x3b2c22, roughness: 0.66, metalness: 0.14 }),
-    helmet: new THREE.MeshStandardMaterial({ color: 0x5c3a28, roughness: 0.52, metalness: 0.2 }),
-    accent: new THREE.MeshStandardMaterial({ color: 0xf05438, roughness: 0.4, emissive: 0x8f2210, emissiveIntensity: 0.85 }),
-  },
-};
+interface BoneHandle {
+  bone: THREE.Object3D;
+  restQuat: THREE.Quaternion;
+  restPos: THREE.Vector3;
+}
 
 /**
- * Full 1.83 m articulated humanoid tactical operator whose proportions match `Hitboxes.ts` 1-to-1:
- * - Feet at y = 0
- * - Stomach/pelvis y = 0.86..1.14
- * - Chest/plate-carrier y = 1.16..1.48
- * - Helmet/head y = 1.54..1.77 (crouches smoothly with `duckAmount`, leans with `pitch`)
- * Holds the active 3D weapon and animates leg stride from horizontal velocity.
+ * Full 1.83 m realistic tactical humanoid operator (`DanlyVostok` CC BY 4.0 glTF rig, with
+ * headless procedural fallback) matched 1-to-1 to `Hitboxes.ts`:
+ * - Team 0 (Task Force): Urban Slate-Navy BDU + Coyote Tan plate carrier
+ * - Team 1 (OPFOR Militia): Woodland Olive/Khaki BDU + Tan undershirt + warm tactical contrast
+ * Drives Mixamo spine/head aim pitch, crouch knee-bend + pelvis drop, and leg stride locomotion,
+ * with subtle distance-readability rim lift and bullet hit-flash feedback.
  */
 export class OperatorMesh {
   readonly root = new THREE.Group();
-  private readonly pelvis = new THREE.Group();
-  private readonly upperBody = new THREE.Group();
-  private readonly headGroup = new THREE.Group();
-  private readonly leftLegPivot = new THREE.Group();
-  private readonly rightLegPivot = new THREE.Group();
-  private readonly leftKneePivot = new THREE.Group();
-  private readonly rightKneePivot = new THREE.Group();
+  private readonly bodyWrap = new THREE.Group();
   private readonly weaponMount = new THREE.Group();
+  private readonly hitMaterials: THREE.MeshStandardMaterial[] = [];
+  private readonly baseEmissives: THREE.Color[] = [];
+
+  private hipsBone: BoneHandle | null = null;
+  private spineBone: BoneHandle | null = null;
+  private headBone: BoneHandle | null = null;
+  private leftUpLeg: BoneHandle | null = null;
+  private rightUpLeg: BoneHandle | null = null;
+  private leftLeg: BoneHandle | null = null;
+  private rightLeg: BoneHandle | null = null;
+
   private weaponRig: WeaponModelRig | null = null;
   private currentWeapon: WeaponId | null = null;
   private walkPhase = 0;
   private hitFlash = 0;
+  private wasFlashing = false;
 
   constructor(readonly id: number, readonly team: TeamIndex) {
     this.root.name = `operator:${id}`;
-    const pal = PALETTES[team];
+    this.root.add(this.bodyWrap);
 
-    // ---- PELVIS / WAIST (origin at standing waist y = 1.02) ----
-    this.pelvis.position.set(0, 1.02, 0);
-    this.root.add(this.pelvis);
-
-    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.15, 0.21), pal.vest);
-    belt.position.set(0, -0.06, 0);
-    belt.castShadow = true;
-    const stomach = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.14, 0.22, 12), pal.uniform);
-    stomach.position.set(0, 0.04, 0);
-    stomach.castShadow = true;
-    this.pelvis.add(belt, stomach);
-
-    // ---- UPPER BODY (pivots at waist for view-pitch spine lean, matching Hitboxes.ts SPINE_PITCH_SHARE) ----
-    this.upperBody.position.set(0, 0.05, 0);
-    this.pelvis.add(this.upperBody);
-
-    // Ribcage / combat shirt + plate carrier vest + mag pouches + high-vis shoulder ID bands
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.15, 0.36, 12), pal.uniform);
-    torso.position.set(0, 0.22, -0.01);
-    torso.castShadow = true;
-    const vest = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.31, 0.24), pal.vest);
-    vest.position.set(0, 0.22, -0.015);
-    vest.castShadow = true;
-    // 3 front magazine pouches + faction chest stripe
-    for (let i = -1; i <= 1; i++) {
-      const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.11, 0.045), pal.helmet);
-      pouch.position.set(i * 0.09, 0.16, -0.145);
-      this.upperBody.add(pouch);
-    }
-    const chestPatch = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.036, 0.25), pal.accent);
-    chestPatch.position.set(0, 0.31, -0.015);
-    this.upperBody.add(torso, vest, chestPatch);
-
-    // Shoulders + articulated rifle-grip arms
-    for (const side of [-1, 1] as const) {
-      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), pal.uniform);
-      shoulder.position.set(side * 0.205, 0.35, -0.01);
-      shoulder.castShadow = true;
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.064, 0.055, 10), pal.accent);
-      band.position.set(side * 0.195, 0.28, -0.05);
-      band.rotation.x = 0.45;
-      this.upperBody.add(shoulder, band);
+    if (ASSETS.operator) {
+      this.buildGltfOperator(ASSETS.operator.scene, team);
+    } else {
+      this.buildFallbackOperator(team);
     }
 
-    // Right arm (shoulder -> elbow -> pistol grip)
-    this.upperBody.add(
-      makeLimb([0.20, 0.34, -0.01], [0.16, 0.18, -0.22], 0.054, 0.048, pal.uniform),
-      makeLimb([0.16, 0.18, -0.22], [0.05, 0.22, -0.39], 0.046, 0.040, pal.uniform),
+    // Grounded contact shadow disc at y = 0.01 m (avoids 14-submesh CPU/GPU skinned shadow-map cost!)
+    const shadowDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(0.36, 18),
+      new THREE.MeshBasicMaterial({ color: 0x05070a, transparent: true, opacity: 0.38, depthWrite: false }),
     );
-    const rHand = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.065, 0.075), MAT_GLOVE);
-    rHand.position.set(0.045, 0.22, -0.40);
-    // Left arm (shoulder -> elbow -> forend support)
-    this.upperBody.add(
-      makeLimb([-0.20, 0.34, -0.01], [-0.14, 0.19, -0.24], 0.054, 0.048, pal.uniform),
-      makeLimb([-0.14, 0.19, -0.24], [0.03, 0.24, -0.58], 0.046, 0.040, pal.uniform),
-    );
-    const lHand = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.055, 0.075), MAT_GLOVE);
-    lHand.position.set(0.04, 0.24, -0.59);
-    this.upperBody.add(rHand, lHand);
+    shadowDisc.rotation.x = -Math.PI * 0.5;
+    shadowDisc.position.y = 0.012;
+    this.root.add(shadowDisc);
 
-    // Weapon mount right in the operator's hands
-    this.weaponMount.position.set(0.045, 0.23, -0.40);
-    this.upperBody.add(this.weaponMount);
-
-    // ---- HEAD + MICH-2000 BALLISTIC HELMET + TACTICAL GOGGLES ----
-    this.headGroup.position.set(0, 0.42, -0.02);
-    this.upperBody.add(this.headGroup);
-
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.065, 0.10, 10), MAT_BALACLAVA);
-    neck.position.set(0, 0.05, 0);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.102, 14, 12), MAT_BALACLAVA);
-    head.position.set(0, 0.16, -0.01);
-    head.castShadow = true;
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.116, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), pal.helmet);
-    helmet.position.set(0, 0.175, -0.005);
-    helmet.rotation.x = -0.12;
-    helmet.castShadow = true;
-    const helmetRim = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.026, 0.035), pal.accent);
-    helmetRim.position.set(0, 0.21, -0.112);
-    const goggles = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.052, 0.06), MAT_VISOR);
-    goggles.position.set(0, 0.165, -0.088);
-    this.headGroup.add(neck, head, helmet, helmetRim, goggles);
-
-    // ---- ARTICULATED LEGS (thigh + knee pad + shin + combat boot) ----
-    this.buildLeg(this.leftLegPivot, this.leftKneePivot, -0.115, pal);
-    this.buildLeg(this.rightLegPivot, this.rightKneePivot, 0.115, pal);
-    this.pelvis.add(this.leftLegPivot, this.rightLegPivot);
-
+    // Chest/hands weapon mount seated directly inside the operator's posed right trigger hand & left forend hand
+    this.weaponMount.position.set(0.092, 1.245, -0.255);
+    this.weaponMount.rotation.y = 0.96;
+    this.root.add(this.weaponMount);
     this.setWeapon('ak47');
   }
 
-  private buildLeg(hipPivot: THREE.Group, kneePivot: THREE.Group, offsetX: number, pal: FactionPalette): void {
-    hipPivot.position.set(offsetX, -0.10, 0);
-    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.068, 0.44, 10), pal.uniform);
-    thigh.position.set(0, -0.22, 0);
-    thigh.castShadow = true;
-    hipPivot.add(thigh);
+  private buildGltfOperator(template: THREE.Group, team: TeamIndex): void {
+    const metrics = getOperatorMetrics(template);
+    const cloned = SkeletonUtils.clone(template);
 
-    kneePivot.position.set(0, -0.44, 0);
-    hipPivot.add(kneePivot);
+    // `soldier_tac.glb` faces +Z natively; rotate Math.PI around Y so yaw = 0 faces -Z
+    cloned.scale.setScalar(metrics.scale);
+    cloned.rotation.y = Math.PI;
+    // After 180° Y rotation, +X and +Z invert, so center offset adds (+offsetX, +offsetY, +offsetZ)
+    cloned.position.set(metrics.offsetX, metrics.offsetY, metrics.offsetZ);
 
-    const kneePad = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.10, 0.05), pal.vest);
-    kneePad.position.set(0, 0, -0.055);
-    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.054, 0.40, 10), pal.uniform);
-    shin.position.set(0, -0.20, 0);
-    shin.castShadow = true;
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.10, 0.21), MAT_BOOT);
-    boot.position.set(0, -0.43, -0.035);
-    boot.castShadow = true;
-    kneePivot.add(kneePad, shin, boot);
+    cloned.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && mesh.material) {
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        mesh.frustumCulled = false;
+
+        const srcMat = mesh.material as THREE.MeshStandardMaterial;
+        const m = srcMat.clone();
+        const nm = m.name || '';
+
+        if (team === 0) {
+          // Faction 0 (Task Force): Urban Slate-Navy BDU + Coyote Plate Carrier + subtle cool readability lift
+          if (nm === 'Mil_Suit_R5' || nm === 'GreenCap') {
+            m.color.setHex(0x6e8cb4);
+            m.emissive.setHex(0x0c1929);
+            m.emissiveIntensity = 0.65;
+          } else if (nm === 'Mil_Suit_R5__Plate' || nm === 'Mil_Suit_R5_Puches') {
+            m.color.setHex(0xd2bf9d);
+            m.emissive.setHex(0x16120b);
+            m.emissiveIntensity = 0.45;
+          } else {
+            m.emissive.setHex(0x09111c);
+            m.emissiveIntensity = 0.4;
+          }
+        } else {
+          // Faction 1 (OPFOR Militia): Warm Woodland/Khaki BDU + Dark Rig + warm silhouette contrast at 40 m
+          if (nm === 'Mil_Suit_R5' || nm === 'GreenCap') {
+            m.color.setHex(0xc8ba96);
+            m.emissive.setHex(0x23180b);
+            m.emissiveIntensity = 0.65;
+          } else if (nm === 'Mil_Suit_R5__Plate' || nm === 'Mil_Suit_R5_Puches') {
+            m.color.setHex(0x8a6f5a);
+            m.emissive.setHex(0x241109);
+            m.emissiveIntensity = 0.5;
+          } else {
+            m.emissive.setHex(0x1c1108);
+            m.emissiveIntensity = 0.45;
+          }
+        }
+
+        mesh.material = m;
+        this.hitMaterials.push(m);
+        this.baseEmissives.push(m.emissive.clone());
+      }
+    });
+
+    // Lower the operator's tactical vest-grip hands into a natural two-handed rifle cradle
+    const rForeArm = findBone(cloned, 'mixamorig:RightForeArm_010');
+    if (rForeArm) {
+      rForeArm.rotateZ(0.62);
+      rForeArm.rotateX(0.30);
+    }
+    const lArm = findBone(cloned, 'mixamorig:LeftArm_033');
+    if (lArm) {
+      lArm.rotateX(-0.22);
+    }
+    const lForeArm = findBone(cloned, 'mixamorig:LeftForeArm_034');
+    if (lForeArm) {
+      lForeArm.rotateZ(-0.72);
+      lForeArm.rotateX(0.24);
+    }
+
+    this.hipsBone = captureBone(cloned, 'mixamorig:Hips_01');
+    this.spineBone = captureBone(cloned, 'mixamorig:Spine1_03') ?? captureBone(cloned, 'mixamorig:Spine_02');
+    this.headBone = captureBone(cloned, 'mixamorig:Head_06');
+    this.leftUpLeg = captureBone(cloned, 'mixamorig:LeftUpLeg_063');
+    this.rightUpLeg = captureBone(cloned, 'mixamorig:RightUpLeg_057');
+    this.leftLeg = captureBone(cloned, 'mixamorig:LeftLeg_064');
+    this.rightLeg = captureBone(cloned, 'mixamorig:RightLeg_058');
+
+    this.bodyWrap.add(cloned);
+  }
+
+  private buildFallbackOperator(team: TeamIndex): void {
+    const mat = new THREE.MeshStandardMaterial({
+      color: team === 0 ? 0x2c425c : 0xa87e51,
+      roughness: 0.76,
+      emissive: team === 0 ? 0x0a1624 : 0x2b1a0a,
+    });
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 1.15, 6, 12), mat);
+    body.position.y = 0.88;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), mat);
+    head.position.y = 1.66;
+    this.bodyWrap.add(body, head);
+    this.hitMaterials.push(mat);
+    this.baseEmissives.push(mat.emissive.clone());
   }
 
   setWeapon(weaponId: WeaponId): void {
@@ -191,7 +233,7 @@ export class OperatorMesh {
   }
 
   triggerHitFlash(): void {
-    this.hitFlash = 0.12;
+    this.hitFlash = 0.11;
   }
 
   update(
@@ -216,48 +258,74 @@ export class OperatorMesh {
     this.root.position.set(pose.x, pose.y, pose.z);
     this.root.rotation.y = pose.yaw;
 
-    // Crouch bend: lowers pelvis from 1.02 m -> 0.65 m while bending hips & knees so boots stay on y = 0!
     const d = Math.max(0, Math.min(1, pose.duckAmount));
-    this.pelvis.position.y = 1.02 - d * 0.37;
-    this.pelvis.position.z = d * 0.05;
-
-    // Upper-body pitch aim lean (matches Hitboxes.ts SPINE_PITCH_SHARE = 0.45)
-    this.upperBody.rotation.x = pose.pitch * 0.45 - d * 0.18;
-    this.headGroup.rotation.x = pose.pitch * 0.35 + d * 0.18;
-
-    // Procedural leg walk/run stride
     const hSpeed = Math.hypot(pose.vx, pose.vz);
     const moveFactor = Math.min(1, hSpeed / 5.2);
-    this.walkPhase += dt * (3.0 + hSpeed * 1.85) * (moveFactor > 0.05 ? 1 : 0);
-    const swing = Math.sin(this.walkPhase) * 0.55 * moveFactor * (1 - d * 0.45);
-    const crouchHip = 0.92 * d;
-    const crouchKnee = -1.62 * d;
+    this.walkPhase += dt * (3.2 + hSpeed * 1.9) * (moveFactor > 0.05 ? 1 : 0);
+    const swing = Math.sin(this.walkPhase) * 0.52 * moveFactor * (1 - d * 0.42);
 
-    this.leftLegPivot.rotation.x = crouchHip + swing;
-    this.rightLegPivot.rotation.x = crouchHip - swing;
-    this.leftKneePivot.rotation.x = crouchKnee - Math.max(0, -swing) * 0.7;
-    this.rightKneePivot.rotation.x = crouchKnee - Math.max(0, swing) * 0.7;
+    // Lower operator torso smoothly on crouch while bending thigh & knee bones
+    this.bodyWrap.position.y = -d * 0.36;
 
+    // Spine & head pitch aim lean (note model is rotated 180° around Y, so -pitch leans forward)
+    if (this.spineBone) {
+      _qDelta.setFromAxisAngle(X_AXIS, -pose.pitch * 0.42 + d * 0.22);
+      this.spineBone.bone.quaternion.copy(this.spineBone.restQuat).multiply(_qDelta);
+    }
+    if (this.headBone) {
+      _qDelta.setFromAxisAngle(X_AXIS, -pose.pitch * 0.32 - d * 0.16);
+      this.headBone.bone.quaternion.copy(this.headBone.restQuat).multiply(_qDelta);
+    }
+
+    const crouchHip = -0.85 * d;
+    const crouchKnee = 1.48 * d;
+    if (this.leftUpLeg) {
+      _qDelta.setFromAxisAngle(X_AXIS, crouchHip - swing);
+      this.leftUpLeg.bone.quaternion.copy(this.leftUpLeg.restQuat).multiply(_qDelta);
+    }
+    if (this.rightUpLeg) {
+      _qDelta.setFromAxisAngle(X_AXIS, crouchHip + swing);
+      this.rightUpLeg.bone.quaternion.copy(this.rightUpLeg.restQuat).multiply(_qDelta);
+    }
+    if (this.leftLeg) {
+      _qDelta.setFromAxisAngle(X_AXIS, crouchKnee + Math.max(0, -swing) * 0.72);
+      this.leftLeg.bone.quaternion.copy(this.leftLeg.restQuat).multiply(_qDelta);
+    }
+    if (this.rightLeg) {
+      _qDelta.setFromAxisAngle(X_AXIS, crouchKnee + Math.max(0, swing) * 0.72);
+      this.rightLeg.bone.quaternion.copy(this.rightLeg.restQuat).multiply(_qDelta);
+    }
+
+    // Held weapon follows crouch eye drop, posed hands, and aim pitch
+    this.weaponMount.position.set(0.092, 1.245 - d * 0.36, -0.255);
+    this.weaponMount.rotation.set(pose.pitch * 0.75, 0.96, 0, 'YXZ');
+
+    // Hit confirmation flash
     if (this.hitFlash > 0) {
       this.hitFlash = Math.max(0, this.hitFlash - dt);
+      this.wasFlashing = true;
+      for (const m of this.hitMaterials) {
+        m.emissive.setHex(0xffb469);
+      }
+    } else if (this.wasFlashing) {
+      this.wasFlashing = false;
+      for (let i = 0; i < this.hitMaterials.length; i++) {
+        this.hitMaterials[i].emissive.copy(this.baseEmissives[i]);
+      }
     }
   }
 }
 
-function makeLimb(
-  a: [number, number, number],
-  b: [number, number, number],
-  rA: number,
-  rB: number,
-  mat: THREE.Material,
-): THREE.Mesh {
-  const va = new THREE.Vector3(...a);
-  const vb = new THREE.Vector3(...b);
-  const dir = new THREE.Vector3().subVectors(vb, va);
-  const len = dir.length();
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rB, rA, len, 10), mat);
-  mesh.position.copy(va).addScaledVector(dir, 0.5);
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
-  mesh.castShadow = true;
-  return mesh;
+function findBone(root: THREE.Object3D, name: string): THREE.Object3D | undefined {
+  return root.getObjectByName(name) ?? root.getObjectByName(name.replace(/:/g, ''));
+}
+
+function captureBone(root: THREE.Object3D, name: string): BoneHandle | null {
+  const b = findBone(root, name);
+  if (!b) return null;
+  return {
+    bone: b,
+    restQuat: b.quaternion.clone(),
+    restPos: b.position.clone(),
+  };
 }
